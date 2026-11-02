@@ -1,0 +1,20 @@
+DETERMINISTIC_RELAY_ORDERING_AND_HARDWARE_CLUSTER_LIVENESS.md
+  s_fb48bce843e0fa::t_bdbaf32b977271 1-51,54-58,61-197,199,205-298
+  s_fb48bce843e0fa::t_c55183a4466a99 52-53,59-60,198,200-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "95eea120a946bffcc896914f94ece81b4495b585",
+  "prompts": {},
+  "sessions": {
+    "s_fb48bce843e0fa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19c8a-6128-76c3-a82e-983c277b2bc6",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
