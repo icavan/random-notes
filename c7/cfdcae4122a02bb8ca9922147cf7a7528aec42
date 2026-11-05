@@ -1,0 +1,23 @@
+pictures/dspark-attention-training/03-register-pressure.svg
+  s_cb2a4aa9eb0b62::t_44cfb352325ec4 139
+pictures/dspark-attention-training/02-five-backends.svg
+  s_cb2a4aa9eb0b62::t_44cfb352325ec4 314
+DSPARK_ATTENTION_KERNEL_SELECTION_AND_OPTIMIZATION.md
+  s_cb2a4aa9eb0b62::t_44cfb352325ec4 153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c7cfdcae4122a02bb8ca9922147cf7a7528aec42",
+  "prompts": {},
+  "sessions": {
+    "s_cb2a4aa9eb0b62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a12144-87dc-7890-9633-a4e788e6b87a",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
