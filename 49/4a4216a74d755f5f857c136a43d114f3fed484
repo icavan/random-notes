@@ -1,0 +1,19 @@
+DSPARK_ATTENTION_KERNEL_SELECTION_AND_OPTIMIZATION.md
+  s_cb2a4aa9eb0b62::t_8edc43ac119d48 94,157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "494a4216a74d755f5f857c136a43d114f3fed484",
+  "prompts": {},
+  "sessions": {
+    "s_cb2a4aa9eb0b62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a12144-87dc-7890-9633-a4e788e6b87a",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
