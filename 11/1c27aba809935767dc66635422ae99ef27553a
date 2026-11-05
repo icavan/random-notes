@@ -1,0 +1,37 @@
+index.md
+  s_cb2a4aa9eb0b62::t_84307471b593ae 81
+pictures/dspark-attention-training/README.md
+  s_cb2a4aa9eb0b62::t_84307471b593ae 1-48
+pictures/dspark-attention-training/02-five-backends.svg
+  s_cb2a4aa9eb0b62::t_46e33fc8d2e43c 27-223
+  s_cb2a4aa9eb0b62::t_297bc5ee94d334 1-26,224-323
+mkdocs.yml
+  s_cb2a4aa9eb0b62::t_84307471b593ae 57
+DSPARK_ATTENTION_KERNEL_SELECTION_AND_OPTIMIZATION.md
+  s_cb2a4aa9eb0b62::t_84307471b593ae 1-124,126-163
+  s_cb2a4aa9eb0b62::t_e230de22e16f27 125
+scripts/prepare_site.py
+  s_cb2a4aa9eb0b62::t_84307471b593ae 11
+pictures/dspark-attention-training/01-visible-regions.svg
+  s_cb2a4aa9eb0b62::t_61c67ee8d275af 1-270
+pictures/dspark-attention-training/03-register-pressure.svg
+  s_cb2a4aa9eb0b62::t_136e0debe6a979 1-140
+pictures/dspark-attention-training/benchmark-evidence.json
+  s_cb2a4aa9eb0b62::t_eeeaa0df882695 1-6861
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "111c27aba809935767dc66635422ae99ef27553a",
+  "prompts": {},
+  "sessions": {
+    "s_cb2a4aa9eb0b62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a12144-87dc-7890-9633-a4e788e6b87a",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
