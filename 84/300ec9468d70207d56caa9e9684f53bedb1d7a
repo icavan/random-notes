@@ -1,0 +1,22 @@
+DSPARK_ATTENTION_KERNEL_SELECTION_AND_OPTIMIZATION.md
+  s_cb2a4aa9eb0b62::t_48baec16f9e515 151
+  s_cb2a4aa9eb0b62::t_dc1bd331f1b2db 160-161
+pictures/dspark-attention-training/README.md
+  s_cb2a4aa9eb0b62::t_48baec16f9e515 46-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "84300ec9468d70207d56caa9e9684f53bedb1d7a",
+  "prompts": {},
+  "sessions": {
+    "s_cb2a4aa9eb0b62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a12144-87dc-7890-9633-a4e788e6b87a",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
