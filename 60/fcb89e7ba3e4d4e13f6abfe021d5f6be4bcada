@@ -1,0 +1,26 @@
+README.md
+  s_d4826b35da75c5::t_a5d5988f078051 6,17-23
+overrides/home.html
+  s_d4826b35da75c5::t_a5d5988f078051 20,71
+mkdocs.yml
+  s_d4826b35da75c5::t_a5d5988f078051 52
+scripts/prepare_site.py
+  s_d4826b35da75c5::t_a5d5988f078051 6-7,14-53,55-59,63,76-82
+  s_d4826b35da75c5::t_5fad6d35c240ec 54,74-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "60fcb89e7ba3e4d4e13f6abfe021d5f6be4bcada",
+  "prompts": {},
+  "sessions": {
+    "s_d4826b35da75c5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a187dd-d76f-7323-b91d-cb37785b22d1",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
