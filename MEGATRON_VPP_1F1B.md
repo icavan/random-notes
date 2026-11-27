@@ -1,57 +1,57 @@
-# Megatron 的虚拟流水线：少等两拍，要付出什么？
+# What does Megatron gain by interleaving its pipeline?
 
-同一个模型、两张 GPU、四个 microbatch，普通流水线并行（PP）要 20 拍完成一步训练。把每张卡上的层拆成两个 chunk，虚拟流水线并行（VPP）只要 18 拍。两种调度都做了 32 GPU-拍的计算。省下的两拍从哪里来？为什么切得更细，训练时反而可能需要更多激活显存？
+Take one model, two GPUs, and four microbatches. In the example below, ordinary pipeline parallelism (PP) takes 20 ticks to finish a training step. Split each GPU’s layers into two chunks and use Megatron’s virtual pipeline parallelism (VPP), and the step finishes in 18 ticks. Both schedules do 32 GPU-ticks of computation. Where do those two ticks go, and why can smaller chunks require *more* activation memory?
 
-下面的图按 Megatron 的调度顺序推演。前两组时间轴使用相同的两张卡、四个 microbatch 和四组层 A、B、C、D。每组层的前向或反向各用一拍，通信耗时设为零。底部换成四卡，专门数第一次反向前仍在显存里的激活。点图可以放大。
+The figure follows Megatron’s scheduling order. The training and forward-only timelines use the same four consecutive layer groups, A through D. A forward or backward pass through one group takes one tick, and transfers take zero time. The bottom panel uses a separate four-GPU example to count the activations still live when rank 0 starts its first backward pass. Select the figure to enlarge it.
 
-[![Megatron 流水线总图：层组放置、普通和交错 1F1B、纯前向时间轴、首卡激活计数。](pictures/megatron-vpp-1f1b.png)](pictures/megatron-vpp-1f1b.png)
+[![Megatron pipeline schedules showing layer placement, ordinary and interleaved 1F1B, forward-only execution, and the activation sets held by rank 0.](pictures/megatron-vpp-1f1b.png)](pictures/megatron-vpp-1f1b.png)
 
-## 从第一个交接点理解 VPP
+## Follow the first activation across GPUs
 
-A、B、C、D 是模型里连续的四组层。任意一个 microbatch 都必须按这个顺序前向，因为 B 需要 A 的输出。普通 PP 把 AB 放在 rank 0，CD 放在 rank 1。rank 1 要等 A 和 B 都算完才能接手。使用两段 VPP 后，rank 0 持有 A 和 C，rank 1 持有 B 和 D。rank 0 算完 A 就能把激活交出去，趁 rank 1 算 B，自己转去算下一个 microbatch 的 A。
+Every microbatch visits A, B, C, and D in order because each group consumes the previous group’s output. With ordinary PP, rank 0 owns A and B, and rank 1 owns C and D. Rank 1 waits for rank 0 to finish both A and B. With two virtual chunks per GPU, rank 0 owns A and C, and rank 1 owns B and D. Rank 0 can hand off the activation as soon as A finishes. While rank 1 runs B, rank 0 can start A for the next microbatch.
 
-这就是 *interleaved* 的含义。沿着一个 microbatch 看，它两次经过同一个物理 rank；沿着一个 rank 看，它在不同 microbatch 的不同本地 chunk 之间切换。按 Transformer 层间边界划分即可。均匀切分时，层数需要能分给全部虚拟 stage；若某些层明显更重，Megatron 也支持显式指定布局。[Megatron 流水线布局文档](https://github.com/NVIDIA/Megatron-LM/blob/68447eeaae0b8b5300dc5e3ae8d91d8a0753fae6/docs/user-guide/features/pipeline_parallel_layout.md)
+This is what *interleaved* means. Follow one microbatch and it visits each physical rank twice. Follow one rank and it switches between local chunks that process different microbatches. Transformer layer boundaries provide natural split points. A uniform partition requires the layers to divide evenly across the virtual stages. Megatron also supports explicit layouts when some layers are more expensive than others. [Megatron pipeline layout guide](https://github.com/NVIDIA/Megatron-LM/blob/68447eeaae0b8b5300dc5e3ae8d91d8a0753fae6/docs/user-guide/features/pipeline_parallel_layout.md)
 
-## 同样是 1F1B，为什么一个要 20 拍，一个只要 18 拍？
+## How two 1F1B schedules finish two ticks apart
 
-1F1B 描述一个 rank 进入稳态后的本地操作顺序：做一次前向，再做一次反向。两次操作可以属于不同 microbatch。读图时，先看一行，再跨行追同一个编号。以普通 PP 的 microbatch 0 为例：
+One forward, one backward (1F1B) describes the order of operations on a single rank in steady state. The rank runs a forward pass, then a backward pass. Those passes can belong to different microbatches. In the figure, F0 and B0 are the forward and backward passes for microbatch 0. Trace that microbatch across both ranks under ordinary PP:
 
-1. 第 1–2 拍，rank 0 在 AB 上做 F0，把激活交给 rank 1。
-2. 第 3–4 拍，rank 1 在 CD 上做 F0，同时 rank 0 已经在算 F1。
-3. 第 5–6 拍，rank 1 在 CD 上做 B0。rank 0 已经做完 F1，还须等梯度返回。
-4. 第 7–8 拍，rank 0 才能在 AB 上做 B0，随后释放相应激活。
+1. **Ticks 1–2.** Rank 0 runs F0 on AB and sends the activation to rank 1.
+2. **Ticks 3–4.** Rank 1 runs F0 on CD while rank 0 runs F1 on AB.
+3. **Ticks 5–6.** Rank 1 runs B0 on CD. Rank 0 has finished F1 and waits for the gradient.
+4. **Ticks 7–8.** Rank 0 receives the gradient, runs B0 on AB, and can release the corresponding saved activations.
 
-因此 rank 0 的第一对稳态操作是 F1、B0。开头的 F0 是预热，结尾单独完成的 B3 是排空。开启 VPP 后，rank 0 的第一对稳态操作变成 A 上的 F2 和 C 上的 B0。两个 chunk 的工作交替安排，后段 rank 也更早拿到第一份激活。[Megatron 的预热与交错顺序](https://github.com/NVIDIA/Megatron-LM/blob/68447eeaae0b8b5300dc5e3ae8d91d8a0753fae6/megatron/core/pipeline_parallel/schedules.py#L878-L992)
+Rank 0’s first steady-state pair is therefore F1 followed by B0. Its initial F0 warms up the pipeline, and its final B3 drains it. With VPP, rank 0’s first steady-state pair is F2 on A followed by B0 on C. The pair spans two local chunks, and the downstream rank receives its first activation earlier. [Megatron warmup and interleaved scheduling order](https://github.com/NVIDIA/Megatron-LM/blob/68447eeaae0b8b5300dc5e3ae8d91d8a0753fae6/megatron/core/pipeline_parallel/schedules.py#L878-L992)
 
-把两行橙色斜线加起来，普通 PP 有 **8 个空闲 GPU-拍**，VPP 有 **4 个**。两张卡各运行一拍就提供两个 GPU-拍，因此少空等 4 个 GPU-拍，对应整步缩短 2 拍。在这个算例里，额外通信与调度只要在关键路径上多花 2 拍，理想收益就已经用完了。
+Count the orange hatched cells across both ranks. Ordinary PP has **8 idle GPU-ticks** and VPP has **4**. Each elapsed tick accounts for two GPU-ticks on this machine, so removing four idle GPU-ticks shortens the step by two ticks. Two extra ticks of communication or scheduling on the critical path would consume the entire gain.
 
-## 只有前向时，区分有限批次和连续输入
+## Forward only: a finite batch and a continuous stream
 
-同样四个 microbatch，去掉反向以后，普通 PP 在第 4、6、8、10 拍给出结果，VPP 在第 4、5、8、9 拍给出结果。第一份结果都在第 4 拍完成；VPP 让整批提前一拍排空。
+Drop the backward passes and keep the same four microbatches. Ordinary PP produces outputs at ticks 4, 6, 8, and 10. VPP produces them at ticks 4, 5, 8, and 9. Both deliver the first result at tick 4. VPP drains the batch one tick earlier.
 
-如果上游持续供数，普通 PP 的 rank 0 做完第四个 microbatch 就可以接第五个。填充和排空只出现在这条长流水线的两端。各 stage 耗时均衡时，VPP 缩短单批排空的优势会被摊薄，而新增的跨卡传输仍发生在每个 microbatch 上。同步训练则有参数更新边界，每个 optimizer step 都会重新经历预热和排空。
+With a continuous supply of work, rank 0 can start the fifth microbatch as soon as it finishes its part of the fourth. The long pipeline fills once and drains once. When stages have similar compute times, the saving at the ends is spread over many microbatches, while each microbatch still incurs the extra transfers. Synchronous training has a parameter update boundary, so warmup and cooldown recur at every optimizer step.
 
-## 每卡仍是八层权重，为什么会攒下十一份激活？
+## How eight layers of weights can leave eleven activation sets in memory
 
-换到图底部的算例。物理 PP 深度为 4，每卡 8 个等大的层，每步 8 个 microbatch，调度分组大小为 4。开启 VPP 后，首卡把本地工作分成 C0、C1 两个各含 4 层的 chunk。只要分到每卡的参数量相同，常驻权重的字节数就相同。
+The bottom panel uses four physical pipeline ranks, eight equal-sized layers per rank, eight microbatches per step, and a scheduling group size of four. With VPP, rank 0 owns two four-layer chunks, C0 and C1. At the same precision, equal parameter counts per GPU give the same resident weight footprint.
 
-训练激活要看另一本账：一次 chunk 前向会留下供对应反向使用的激活。同一个 microbatch 先后经过首卡的两个 chunk，就可能同时留下两份。第一次反向之前，首卡上的执行次序如下。
+Saved activations depend on which forward passes are still waiting for backward. A forward pass saves one set of activations for its chunk and microbatch. When a microbatch has visited both local chunks, rank 0 can hold two sets for that microbatch. Here is the count just before rank 0’s first backward pass.
 
-| 首卡完成的前向 | 新增激活份数 | 累计等待反向 |
+| Forward work completed on rank 0 | Sets added | Sets waiting for backward |
 |---|---:|---:|
-| C0 处理 mb0–3 | 4 | 4 |
-| C1 处理 mb0–3 | 4 | 8 |
-| C0 处理 mb4–5，至此完成预热 | 2 | 10 |
-| 进入 1F1B，C0 先处理 mb6 | 1 | **11** |
+| C0 processes microbatches 0–3 | 4 | 4 |
+| C1 processes microbatches 0–3 | 4 | 8 |
+| C0 processes microbatches 4–5, completing warmup | 2 | 10 |
+| C0 processes microbatch 6, the forward half of the first 1F1B pair | 1 | **11** |
 
-这时 C0 留着 7 份，C1 留着 4 份，涉及 7 个不同的 microbatch。随后首卡为 C1 的 mb0 做反向，存量回落到 10。作为对照，普通 PP 首卡做 3 次预热前向，再做 1 次稳态前向，第一次反向前共有 4 份完整的 8 层激活。
+C0 now holds seven sets and C1 holds four, across seven distinct microbatches. Rank 0 next runs backward on C1 for microbatch 0, bringing the count down to ten. Under ordinary PP, rank 0 runs three warmup forwards and one steady-state forward before its first backward. That leaves four sets, each covering all eight local layers.
 
-假设每层为每个 microbatch 保存同样多的字节，普通 PP 要保存 **4 × 8 = 32** 个单位，VPP 要保存 **11 × 4 = 44** 个单位。这组参数下，首卡保存的逐层激活增加 **37.5%**。这个比例只适用于这里数的激活项。改变 microbatch 数、调度分组、重计算策略或层的组成，整卡实际峰值都会随之变化。比如这个例子每步只有 4 个 microbatch 时，首卡总共只做 8 次 chunk 前向，两种调度最多都保存 32 个逐层激活单位。[Megatron 的训练激活显存估算](https://github.com/NVIDIA/Megatron-LM/blob/68447eeaae0b8b5300dc5e3ae8d91d8a0753fae6/megatron/training/theoretical_memory_usage.py#L310-L366)
+Assume every layer saves the same number of bytes per microbatch. Ordinary PP then holds **4 × 8 = 32** layer-activation units, and VPP holds **11 × 4 = 44**. That is **37.5% more saved layer activations** on rank 0 in this example. The GPU’s peak memory also depends on microbatch count, grouping, recomputation policy, and layer composition. For example, with only four microbatches per step, rank 0 has just eight chunk forwards to run under VPP. Both schedules then hold at most 32 layer-activation units. [Megatron training activation memory estimate](https://github.com/NVIDIA/Megatron-LM/blob/68447eeaae0b8b5300dc5e3ae8d91d8a0753fae6/megatron/training/theoretical_memory_usage.py#L310-L366)
 
-## 哪些条件会吃掉这两拍收益？
+## What can consume the two-tick saving?
 
-- **跨卡流量和启动延迟。** 标准轮转布局里，物理 rank 数为 P，每卡有 V 个非空 chunk，每个 microbatch 的前向跨卡次数由 P−1 变为 P×V−1。图中的两卡例子从 1 次增至 3 次，前向和反向合计从 2 次增至 6 次。通信能否被覆盖，取决于 chunk 的计算时间和实际链路。跨节点尤其值得单独看。[Megatron 论文，交错调度与通信](https://arxiv.org/abs/2104.04473)
-- **显存余量。** 训练时要同时容纳尚未反向的激活，以及异步收发用到的缓冲区。若因此必须缩小 microbatch 或增加重计算，这部分损失也要计入一步耗时。纯前向的 chunk 一旦完成，就可以释放供反向使用的那部分临时状态。[Megatron 的激活释放](https://github.com/NVIDIA/Megatron-LM/blob/68447eeaae0b8b5300dc5e3ae8d91d8a0753fae6/megatron/core/pipeline_parallel/schedules.py#L1468-L1486)
-- **调度粒度和负载均衡。** 更短的 chunk 意味着更多次切换，以及更短的通信重叠窗口。Embedding、输出头和 MoE 层也可能让等层数的 chunk 耗时差别很大。Megatron 的交错调度还要求微批分组大小介于 PP 深度与总 microbatch 数之间，非空尾组至少能容纳一个 PP 深度。[Megatron 的分组约束](https://github.com/NVIDIA/Megatron-LM/blob/68447eeaae0b8b5300dc5e3ae8d91d8a0753fae6/megatron/core/pipeline_parallel/schedules.py#L1253-L1277)
+- **Traffic and transfer latency.** In a standard round-robin layout with P physical pipeline ranks and V nonempty chunks per rank, the number of cross-GPU handoffs per forward pass rises from P − 1 to P × V − 1. In the two-GPU example, that takes one forward transfer to three, or two transfers to six for forward and backward combined. How much communication overlaps compute depends on chunk duration and link speed, particularly across nodes. [Megatron paper on interleaved scheduling and communication](https://arxiv.org/abs/2104.04473)
+- **Memory headroom.** Training must accommodate both saved activations and buffers for asynchronous sends and receives. If the extra pressure forces a smaller microbatch or more recomputation, include that cost in step time. A forward-only chunk can release the temporary state that training would retain for backward. [Megatron activation release logic](https://github.com/NVIDIA/Megatron-LM/blob/68447eeaae0b8b5300dc5e3ae8d91d8a0753fae6/megatron/core/pipeline_parallel/schedules.py#L1468-L1486)
+- **Chunk size and load balance.** Smaller chunks mean more scheduling calls and less computation to overlap each transfer. Embeddings, the output head, and mixture-of-experts layers can give chunks with equal layer counts very different runtimes. Megatron also requires the microbatch group size to lie between the physical pipeline depth and the total microbatch count. Any nonempty final group must contain at least as many microbatches as there are physical pipeline ranks. [Megatron grouping constraints](https://github.com/NVIDIA/Megatron-LM/blob/68447eeaae0b8b5300dc5e3ae8d91d8a0753fae6/megatron/core/pipeline_parallel/schedules.py#L1253-L1277)
 
-判断一个训练配置是否值得开 VPP，可以固定模型、全局 batch、microbatch 大小和重计算策略，同时记录整步耗时、最吃紧 rank 的峰值显存，以及时间线上暴露出来的 P2P 等待。图里的 20 拍和 18 拍给出了这组假设下能省的时间；实机上能留下多少，要看新增收发和调度有多少落在关键路径上。
+To compare the schedules on hardware, hold the model, global batch size, microbatch size, and recomputation policy fixed. Measure the full training step, peak memory on the most constrained rank, and the time spent waiting for point-to-point transfers on the critical path. The 20-tick and 18-tick schedules show how much idle time this example can recover. Those measurements tell you how much of the saving survives on your system.
