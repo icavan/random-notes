@@ -1,0 +1,19 @@
+MEGATRON_VPP_1F1B.md
+  s_b3dd8bb87567fc::t_7c2870e238570a 1,3,5,7,9,11,13,15,17,19-22,24,26,28,30,32,34,36,38,40,42-45,47,49,51,53-55,57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b35154da57d3acabcceb34ffeaa4c8a7111016a7",
+  "prompts": {},
+  "sessions": {
+    "s_b3dd8bb87567fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21dcc-a838-7022-aa75-0511574ab9dd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
