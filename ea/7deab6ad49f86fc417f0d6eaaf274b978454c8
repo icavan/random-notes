@@ -1,0 +1,19 @@
+MEGATRON_VPP_1F1B.md
+  s_b3dd8bb87567fc::t_81dd844e404992 1-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ea7deab6ad49f86fc417f0d6eaaf274b978454c8",
+  "prompts": {},
+  "sessions": {
+    "s_b3dd8bb87567fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21dcc-a838-7022-aa75-0511574ab9dd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
