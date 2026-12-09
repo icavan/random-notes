@@ -4,11 +4,26 @@ An early query and a late query take the same number of bytes to send to another
 
 NVIDIA cuDNN Frontend PR #3319 uses that asymmetry to plan context-parallel (CP) selection. On eight B300 GPUs, moving only long-document suffixes beat both fixed layouts on two million-token packs. The more interesting comparison is with the *faster* fixed layout, zigzag. The adaptive plan ran selection **1.12× faster** when the two long documents came first and **1.32× faster** when four long documents were interleaved with short ones. [PR and measurements](https://github.com/NVIDIA/cudnn-frontend/pull/3319)
 
-![An early query scores two visible blocks and a later query scores six. A long-document suffix moves to another rank while short documents stay local. Queries and weights travel out, and block IDs and scores return to the query owner.](pictures/csa-cp-causal-selection.png)
+![On one CP8 mixed pack, fixed zigzag moves 917,360 query rows, including 458,608 from short documents. Auto chooses long-tail and moves 148,592 rows, all from long documents. Both layouts send queries and weights and return block IDs and scores in source query order.](pictures/csa-cp-causal-selection.png)
+
+## Fixed zigzag and auto on the same pack
+
+Follow the **last 64-token document** in the long-first benchmark. All 64 of its queries start on rank 7. Fixed zigzag divides *each document* into twice as many pieces as there are ranks and pairs the pieces from opposite ends. With eight ranks, this document yields 16 pieces of four tokens each. Rank 0 gets pieces 0 and 15, rank 1 gets 1 and 14, and so on. Rank 7 keeps pieces 7 and 8. **Eight queries stay on their source rank and 56 travel to other ranks.** This rule pairs cheap early queries with expensive late queries even when the document is short. [Fixed zigzag implementation](https://github.com/NVIDIA/cudnn-frontend/blob/af5a9cd2d2b84e9f76bd8b81f0b605a11cf874e9/python/cudnn/csa/selection_cp/_planner.py)
+
+On the same input, `auto` chose its **long-tail** candidate. It starts with the work already assigned to each rank across the *whole pack*. An overloaded rank gives up a block-aligned suffix of a long fragment. The cut depends on how much excess work the sender has and how much work and how many rows the receiver can take. Under that assignment, **all 64 queries of our short document stay on rank 7**. The rows that change hands come from the two 262,144-token documents. [Adaptive layout implementation](https://github.com/NVIDIA/cudnn-frontend/blob/af5a9cd2d2b84e9f76bd8b81f0b605a11cf874e9/python/cudnn/csa/selection_cp/_heuristic.py)
+
+| Across the full 1,048,576-token pack | Fixed zigzag | Auto, long-tail |
+| --- | ---: | ---: |
+| Long-document queries sent to another rank | 458,752 | 148,592 |
+| Short-document queries sent to another rank | 458,608 | 0 |
+| **Total query rows sent to another rank** | **917,360** | **148,592** |
+| **Measured selection forward on B300 CP8** | **42.172 ms** | **37.488 ms** |
+
+The row counts come from replaying the published host layouts and counting each query once when its selection rank differs from its source rank. The last row comes from the PR’s GPU benchmark. Both layouts send the same payload for each migrated query and restore its IDs and scores to the same source row. Moving 84% fewer query rows produced a **1.12×** selection speedup in this case. On a single 524,288-token document, auto chose fixed zigzag itself. There the two plans had identical routing and execution windows. [Pack definitions, GPU timings and matched-layout control](https://github.com/NVIDIA/cudnn-frontend/pull/3319)
 
 ## What one query costs
 
-The caller supplies one pooled indexer key per four-token block. At zero-based position `p` inside a document, the number of complete visible blocks is `floor((p + 1) / 4)`. Take the queries at positions 7 and 23 in the figure. Both have the same shape. One can score two complete blocks and the other can score six. The count starts over at each document boundary. If a rank receives a fragment beginning at position 8, its first query already sees blocks 0 and 1.
+The caller supplies one pooled indexer key per four-token block. At zero-based position `p` inside a document, the number of complete visible blocks is `floor((p + 1) / 4)`. Take two queries from positions 7 and 23 in the same document. Both have the same shape. One can score two complete blocks and the other can score six. The count starts over at each document boundary. If a rank receives a fragment beginning at position 8, its first query already sees blocks 0 and 1.
 
 Now consider the bytes exchanged for one migrated row in the benchmark. The outbound BF16 query occupies 64 heads × 128 elements × 2 bytes, plus 64 BF16 weights. Returning 512 pairs, each with an INT32 ID and an FP32 score, adds 4,096 bytes. The total is **20,608 bytes per row** at either position, before local staging and protocol overhead. Late queries therefore offer more compute relief per byte moved. [Indexer and routing implementation](https://github.com/NVIDIA/cudnn-frontend/tree/af5a9cd2d2b84e9f76bd8b81f0b605a11cf874e9/python/cudnn/csa/selection_cp)
 
