@@ -1,0 +1,22 @@
+CSA_CONTEXT_PARALLEL_SELECTION.md
+  s_366b7a48eb29ae::t_b3fba689b097e3 7-22,26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5cc0a8416dfdf64d61eb271f00237fd20c6ab6b3",
+  "prompts": {},
+  "sessions": {
+    "s_366b7a48eb29ae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2503d-e77c-7a92-a547-4dc388d953c0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b3fba689b097e3": 52
+  }
+}
