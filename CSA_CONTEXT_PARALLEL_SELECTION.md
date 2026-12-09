@@ -4,13 +4,20 @@ An early query and a late query take the same number of bytes to send to another
 
 NVIDIA cuDNN Frontend PR #3319 uses that asymmetry to plan context-parallel (CP) selection. On eight B300 GPUs, moving only long-document suffixes beat both fixed layouts on two million-token packs. The more interesting comparison is with the *faster* fixed layout, zigzag. The adaptive plan ran selection **1.12× faster** when the two long documents came first and **1.32× faster** when four long documents were interleaved with short ones. [PR and measurements](https://github.com/NVIDIA/cudnn-frontend/pull/3319)
 
-![On one CP8 mixed pack, fixed zigzag moves 917,360 query rows, including 458,608 from short documents. Auto chooses long-tail and moves 148,592 rows, all from long documents. Both layouts send queries and weights and return block IDs and scores in source query order.](pictures/csa-cp-causal-selection.png)
+![A 64-query document starts on rank 7. Zigzag cuts it into 16 pieces of four rows and assigns mirrored pairs to eight ranks. Only pieces 7 and 8 stay, so 56 rows leave. Auto keeps all 64 there and assigns rank 7 a 34,336-row suffix from rank 1. The table sums the long- and short-document moves across the pack.](pictures/csa-cp-causal-selection.png)
 
 ## Fixed zigzag and auto on the same pack
 
 Follow the **last 64-token document** in the long-first benchmark. All 64 of its queries start on rank 7. Fixed zigzag divides *each document* into twice as many pieces as there are ranks and pairs the pieces from opposite ends. With eight ranks, this document yields 16 pieces of four tokens each. Rank 0 gets pieces 0 and 15, rank 1 gets 1 and 14, and so on. Rank 7 keeps pieces 7 and 8. **Eight queries stay on their source rank and 56 travel to other ranks.** This rule pairs cheap early queries with expensive late queries even when the document is short. [Fixed zigzag implementation](https://github.com/NVIDIA/cudnn-frontend/blob/af5a9cd2d2b84e9f76bd8b81f0b605a11cf874e9/python/cudnn/csa/selection_cp/_planner.py)
 
 On the same input, `auto` chose its **long-tail** candidate. It starts with the work already assigned to each rank across the *whole pack*. An overloaded rank gives up a block-aligned suffix of a long fragment. The cut depends on how much excess work the sender has and how much work and how many rows the receiver can take. Under that assignment, **all 64 queries of our short document stay on rank 7**. The rows that change hands come from the two 262,144-token documents. [Adaptive layout implementation](https://github.com/NVIDIA/cudnn-frontend/blob/af5a9cd2d2b84e9f76bd8b81f0b605a11cf874e9/python/cudnn/csa/selection_cp/_heuristic.py)
+
+Look at what **enters** rank 7 under long-tail. Rank 1 owns the second half of the first long document. Its final query, at position 262,143, can score 65,536 complete blocks. The final query of our short document can score only 16. The planner counts these visible blocks from the document boundaries. It assigns rank 7 the long document’s final 34,336 queries (positions 227,808 through 262,143). Rank 7 keeps the short document and still relieves rank 1 of a substantial part of its scoring work.
+
+We can account for the whole pack from those same assignments:
+
+- **Fixed zigzag.** Across the two long documents, 458,752 of 524,288 rows change rank. Across the 510 short documents, 458,608 of 524,288 change rank. The 56 rows traced above are part of that second count. The short documents have different lengths and source positions, so each contributes its own count.
+- **Auto, long-tail.** Four cross-rank transfers account for every moved row. Rank 1 sends 40,140 rows to rank 4 and 34,336 to rank 7. Rank 3 sends 34,060 to rank 5 and 40,056 to rank 6. Those four counts sum to 148,592. All four transfers come from the two long documents.
 
 | Across the full 1,048,576-token pack | Fixed zigzag | Auto, long-tail |
 | --- | ---: | ---: |
@@ -19,7 +26,7 @@ On the same input, `auto` chose its **long-tail** candidate. It starts with the 
 | **Total query rows sent to another rank** | **917,360** | **148,592** |
 | **Measured selection forward on B300 CP8** | **42.172 ms** | **37.488 ms** |
 
-The row counts come from replaying the published host layouts and counting each query once when its selection rank differs from its source rank. The last row comes from the PR’s GPU benchmark. Both layouts send the same payload for each migrated query and restore its IDs and scores to the same source row. Moving 84% fewer query rows produced a **1.12×** selection speedup in this case. On a single 524,288-token document, auto chose fixed zigzag itself. There the two plans had identical routing and execution windows. [Pack definitions, GPU timings and matched-layout control](https://github.com/NVIDIA/cudnn-frontend/pull/3319)
+The row counts come from replaying the published host layouts and counting each query once when its selection rank differs from its source rank. The last row comes from the PR’s GPU benchmark. Both layouts send the same payload for each migrated query and restore its IDs and scores to the same source row. The long-tail layout moved 84% fewer query rows and ran selection **1.12×** faster in this case. On a single 524,288-token document, auto chose fixed zigzag itself. There the two plans had identical routing and execution windows. [Pack definitions, GPU timings and matched-layout control](https://github.com/NVIDIA/cudnn-frontend/pull/3319)
 
 ## What one query costs
 
