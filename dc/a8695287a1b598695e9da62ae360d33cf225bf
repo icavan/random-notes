@@ -1,0 +1,14 @@
+KDA_CP_TRANSITION_CHAIN_PRECISION_FLA_VS_CUDNN.md
+  h_4fcb07cc3ccaae 398-415
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "dca8695287a1b598695e9da62ae360d33cf225bf",
+  "prompts": {},
+  "humans": {
+    "h_4fcb07cc3ccaae": {
+      "author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
