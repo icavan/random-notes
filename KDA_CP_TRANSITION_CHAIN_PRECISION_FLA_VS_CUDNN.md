@@ -101,7 +101,71 @@ Instead of $\mathcal{O}(\varepsilon_{\mathrm{dot}} \|M\|)$ even at $\beta = 0$, 
 
 ---
 
-## 3. Building an Exact 1M-Token FP64 Reference in 1.3 Seconds on GPU
+## 3. Why TF32 Is Not Enough: The 10-Bit Staircase Cliff and 16× Collapse
+
+Before looking at the 1M-context benchmarks, it is worth examining **exactly how** TF32 fails inside a multiplicative `M_chunk @ M` chain — because the failure is far more dramatic than smooth rounding noise.
+
+TF32 keeps only **10 mantissa bits** (1 sign + 8 exponent + 10 mantissa = 19 bits). Just below $1.0$ (on the binade $[0.5, 1.0)$), adjacent TF32 values are spaced by $\mathrm{ULP}_{\mathrm{tf32}} = 2^{-11} \approx 4.88 \times 10^{-4}$, so the round-to-nearest-even midpoint below $1.0$ is:
+
+```math
+1 - 2^{-12} = 0.999755859375.
+```
+
+That single hardware quantization boundary creates **two compounding failure modes** whenever $M_{\mathrm{chunk}}$ and $M^{(c)}$ pass through a TF32 Tensor Core on every $BT = 64$ chunk:
+
+### Failure Mode 1: Complete freeze of slow decay below the 2^-18 cliff
+
+Any per-token decay with
+
+```math
+1 - e^{-BT\,|g_t|} < 2^{-12}
+\quad \Longleftrightarrow \quad
+|g_t| < \frac{2^{-12}}{64} = 2^{-18} \approx 3.81 \times 10^{-6}
+\quad (\text{half-life} \gtrsim 182\mathrm{K\ tokens})
+```
+
+rounds its chunk factor $e^{-64|g_t|}$ to **exact `1.000000`** in TF32! Every single chunk multiplies $M$ by `1.0` instead of decaying it:
+
+- At $|g_t| = 3.5 \times 10^{-6}$ over $L = 256\mathrm{K}$ tokens (4,096 chunks): true decay is $e^{-262144 \times 3.5\times 10^{-6}} = \mathbf{0.39951}$, while TF32 produces **`1.00000` (`+150.3%` error)**.
+- At FLA #1546's $g_t = \ln(1 - 2^{-20})$ over $T = 1\mathrm{M}$ tokens (16,384 chunks): TF32 leaves the diagonal near `1.0` instead of $e^{-1} \approx 0.368$, driving **`208%–249%` relative error**.
+
+### Failure Mode 2: The 16× cliff drop from double TF32 rounding of M
+
+What happens if $|g_t|$ nudges just **14% past the threshold**, from $3.5 \times 10^{-6}$ to $4.0 \times 10^{-6}$?
+
+Now $1 - e^{-64|g_t|} = 2.56 \times 10^{-4} > 2^{-12}$, so TF32 snaps the chunk factor down to the first non-unit TF32 value $c_{\mathrm{tf32}} = 1 - 2^{-11}$. Worse, **the carried matrix $M^{(c)}$ is *also* rounded to TF32 on every chunk!** Inside any binade $(2^{-k-1}, 2^{-k}]$, there are only $2^{10} = 1{,}024$ TF32 values, and multiplying by $1 - 2^{-11}$ drops $M^{(c)}$ by at least **1 full TF32 ULP per chunk**:
+
+- $M$ marches linearly downward by 1 ULP per chunk — taking **exactly 1,024 chunks per halving** regardless of the true $|g_t|$!
+- After $4{,}096$ chunks ($256\mathrm{K}$ tokens), TF32 lands on a flat plateau at:
+
+```math
+M_{\mathrm{tf32}} \approx 2^{-4096 / 1024} = 2^{-4} = \mathbf{0.0625}
+```
+
+across the **entire 2.5× range** $|g_t| \in [4.0\times 10^{-6},\; 1.0\times 10^{-5}]$. Crossing $|g_t| = 2^{-18}$ causes an **instantaneous 16× cliff drop** (`1.00000` → `0.06253`), flipping from **`+150.3%` too high** to **`-82.2%` too low**!
+
+![Why TF32 is not enough: the 10-bit staircase cliff and 16K-to-1M error blow-up on NVIDIA B300](pictures/kda-cp-tf32-staircase-failure.png)
+
+### Measured B300 staircase data (L = 262,144, BT = 64, beta = 0, D = 64)
+
+| Per-token gate magnitude | $1 - e^{-64|g|}$ | Exact $\exp(-L|g|)$ | **FLA-TF32** (error) | **SM100 FROST** (error) | **FLA-FP32 / TF32x3** (error) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `5.00e-07` | `3.20e-05` | `0.87715` | `1.00000` (`+14.0%`) | `0.87734` (`+0.021%`) | `0.87713` (`-0.003%`) |
+| `9.54e-07` (FLA #1546) | `6.10e-05` | `0.77880` | `1.00000` (`+28.4%`) | `0.77880` (`-0.000%`) | `0.77879` (`-0.001%`) |
+| `2.00e-06` | `1.28e-04` | `0.59198` | `1.00000` (`+68.9%`) | `0.59190` (`-0.014%`) | `0.59203` (`+0.008%`) |
+| `3.50e-06` *(just below cliff)* | `2.24e-04` | `0.39951` | **`1.00000` (`+150.3%`)** | `0.39971` (`+0.049%`) | `0.39948` (`-0.008%`) |
+| `4.00e-06` *(just above cliff)* | `2.56e-04` | `0.35044` | **`0.06253` (`-82.2%`)** | `0.35034` (`-0.029%`) | `0.35047` (`+0.010%`) |
+| `5.00e-06` | `3.20e-04` | `0.26963` | **`0.06253` (`-76.8%`)** | `0.26940` (`-0.085%`) | `0.26962` (`-0.004%`) |
+| `7.63e-06` | `4.88e-04` | `0.13531` | **`0.06253` (`-53.8%`)** | `0.13532` (`+0.003%`) | `0.13530` (`-0.009%`) |
+| `1.00e-05` | `6.40e-04` | `0.07270` | `0.06253` (`-14.0%`) | `0.07271` (`+0.014%`) | `0.07270` (`-0.001%`) |
+| `1.50e-05` | `9.60e-04` | `0.01960` | `0.02334` (`+19.1%`) | `0.01960` (`+0.005%`) | `0.01960` (`+0.010%`) |
+| `2.00e-05` | `1.28e-03` | `0.00529` | `0.00195` (`-63.1%`) | `0.00528` (`-0.015%`) | `0.00529` (`+0.002%`) |
+
+Even at **16K–64K context** (well short of 1M!), FLA-TF32 already hits **`2.0%` error at 16K**, **`8.1%` at 64K**, **`37%` at 256K**, **`87%` at 512K**, and **`249%` at 1M** — whereas SM100 FROST stays **220×–430× lower** across the entire span (`0.009%` at 16K → `0.58%` at 1M), and FLA's `tf32x3` fix eliminates the staircase completely (`3.8e-7` → `3.2e-6`).
+
+---
+
+## 4. Building an Exact 1M-Token FP64 Reference in 1.3 Seconds on GPU
 
 Testing 1,048,576 tokens sequentially in FP64 on CPU (or in a 1M-iteration Python loop) is painfully slow. Because matrix multiplication is associative, we can compute an **exact FP64 transition oracle** on GPU in ~1.3 seconds per 1M-token case:
 
@@ -120,7 +184,7 @@ We self-verified this batched FP64 tree oracle against a naive sequential token-
 
 ---
 
-## 4. Measured 1M-Context Precision on NVIDIA B300
+## 5. Measured 1M-Context Precision on NVIDIA B300
 
 All measurements below were run on **NVIDIA B300 (SM 10.3)**, CUDA 13.0, cuDNN 9.20.0, PyTorch 2.12.1+cu130, CuTe DSL 4.9.0, Triton 3.7.1.
 
@@ -156,7 +220,7 @@ Each test runs **1,048,576 tokens** split across **4 CP ranks of 262,144 tokens 
 
 ---
 
-## 5. How Error Depends on Beta: The 15-Point Sweep
+## 6. How Error Depends on Beta: The 15-Point Sweep
 
 Because FROST's BF16 error only enters through the Householder term, varying $\beta$ cleanly exposes three distinct physical regimes. We swept 15 values of $\beta$ from `0.0` up to `1.95` (plus random $\beta = \sigma(\mathcal{N}(0, 1))$) on NVIDIA B300 against exact FP64.
 
@@ -213,7 +277,7 @@ Over 1M tokens, any active subspace with $\beta \ge 10^{-3}$ naturally decays be
 
 ---
 
-## 6. Practical Verdict: FLA vs. cuDNN-FE Precision
+## 7. Practical Verdict: FLA vs. cuDNN-FE Precision
 
 Putting our CP `M` measurements together with our recent SM100 FROST precision fixes ([PR #3563](https://github.com/NVIDIA/cudnn-frontend/pull/3563) eliminating the `safe_gate` intermediate `dG` BF16 round-trip via CG2 fusion, and [PR #3564](https://github.com/NVIDIA/cudnn-frontend/pull/3564) removing the unnecessary `beta_sigmoid` BF16/FP16 round-trip across all 6 KDA kernels):
 
