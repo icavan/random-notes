@@ -57,6 +57,7 @@ nav:
       - B200 Locality Domain Probe: B200_LOCALITY_DOMAIN_PROBE.md
       - Block-Scaled FP8 and FP4 Quantization: fp8-fp4-weight-quantization.md
   - Attention Systems:
+      - Triangular Inverse in Linear Attention - FLA, cuDNN, and FlashKDA: KDA_TRIANGULAR_INVERSE_FLA_CUDNN_FLASHKDA.md
       - Scaling Packed KDA Context Parallelism on SM100: SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS.md
       - Which Queries Should Cross a GPU Boundary?: CSA_CONTEXT_PARALLEL_SELECTION.md
       - DSpark Attention - Flexible Masks to a 3.23x Speedup: DSPARK_ATTENTION_KERNEL_SELECTION_AND_OPTIMIZATION.md

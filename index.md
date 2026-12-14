@@ -74,10 +74,11 @@ hide:
   </div>
 </div>
 
-<p class="section-kicker latest-kicker">ALL NOTES (23 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
+<p class="section-kicker latest-kicker">ALL NOTES (24 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
 
 | Note | Topic | Focus |
 | --- | --- | --- |
+| [Triangular Inverse in Linear Attention: FLA, cuDNN, and FlashKDA](KDA_TRIANGULAR_INVERSE_FLA_CUDNN_FLASHKDA.md) | Attention | Forward substitution, blockwise Schur complement, and Neumann squaring across 9 kernel paths, precision trade-offs, and correlated-key blow-up |
 | [Scaling Packed KDA Context Parallelism on SM100: From Rank Summaries to 1.59×](SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS.md) | Attention | Crossing-only hierarchical exchange, packed AllGather, 2-wave SM100 piece sizing, and 128b steep-decay fast scan |
 | [Which Queries Should Cross a GPU Boundary?](CSA_CONTEXT_PARALLEL_SELECTION.md) | Attention | Causal work, long-document suffix routing, and measured CSA selection speedups |
 | [What Does Megatron Gain by Interleaving Its Pipeline?](MEGATRON_VPP_1F1B.md) | Systems | Interleaved 1F1B virtual pipeline schedules, bubble reduction, and activation-memory trade-offs |
