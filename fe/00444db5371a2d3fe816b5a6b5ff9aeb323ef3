@@ -1,0 +1,18 @@
+KDA_TRIANGULAR_INVERSE_FLA_CUDNN_FLASHKDA.md
+  h_4fcb07cc3ccaae 1-217
+index.md
+  h_4fcb07cc3ccaae 77,81
+mkdocs.yml
+  h_4fcb07cc3ccaae 60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe00444db5371a2d3fe816b5a6b5ff9aeb323ef3",
+  "prompts": {},
+  "humans": {
+    "h_4fcb07cc3ccaae": {
+      "author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
