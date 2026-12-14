@@ -74,10 +74,11 @@ hide:
   </div>
 </div>
 
-<p class="section-kicker latest-kicker">ALL NOTES (24 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
+<p class="section-kicker latest-kicker">ALL NOTES (25 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
 
 | Note | Topic | Focus |
 | --- | --- | --- |
+| [Why GDN Decay Splitting Breaks on KDA — And the Conservative Cross-Channel Fix](KDA_VS_GDN_DECAY_CROSS_CHANNEL_FIX.md) | Attention | Scalar vs per-channel gate commutativity, baton-relay counterexample, per-token `-300` operator-norm bound, and PRs #1286/#3314/#3345 |
 | [Triangular Inverse in Linear Attention: FLA, cuDNN, and FlashKDA](KDA_TRIANGULAR_INVERSE_FLA_CUDNN_FLASHKDA.md) | Attention | Forward substitution, blockwise Schur complement, and Neumann squaring across 9 kernel paths, precision trade-offs, and correlated-key blow-up |
 | [Scaling Packed KDA Context Parallelism on SM100: From Rank Summaries to 1.59×](SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS.md) | Attention | Crossing-only hierarchical exchange, packed AllGather, 2-wave SM100 piece sizing, and 128b steep-decay fast scan |
 | [Which Queries Should Cross a GPU Boundary?](CSA_CONTEXT_PARALLEL_SELECTION.md) | Attention | Causal work, long-document suffix routing, and measured CSA selection speedups |
