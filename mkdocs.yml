@@ -53,6 +53,7 @@ nav:
   - GPU Kernels:
       - Engineering a Fast Hadamard Transform: FAST_HADAMARD_TRANSFORM_GPU_OPTIMIZATION.md
       - Blackwell and Hopper MMA Shape Microbenchmarks: BLACKWELL_HOPPER_MMA_SHAPE_MICROBENCHMARKS.md
+      - Deterministic GPU Row Relays and Cluster Liveness: DETERMINISTIC_RELAY_ORDERING_AND_HARDWARE_CLUSTER_LIVENESS.md
       - B200 Locality Domain Probe: B200_LOCALITY_DOMAIN_PROBE.md
       - Block-Scaled FP8 and FP4 Quantization: fp8-fp4-weight-quantization.md
   - Attention Systems:
@@ -61,6 +62,7 @@ nav:
       - DSpark Attention - Flexible Masks to a 3.23x Speedup: DSPARK_ATTENTION_KERNEL_SELECTION_AND_OPTIMIZATION.md
       - cuDNN-FE Flex Attention vs FA4 Sparse Masks: CUDNN_FE_FLEX_ATTENTION_VS_FA4_SPARSE_MASK.md
       - Deterministic DSA Backward - Private Shards to Cluster Relays: DSA_BACKWARD_DETERMINISM_PRIVATE_SHARDS_TO_CLUSTER_RELAYS.md
+      - Adaptive Q-Cluster Co-Design for DSA Backward: DSA_BWD_ADAPTIVE_Q_CLUSTER_CODESIGN.md
       - KDA Recompute Memory - FLA vs FROST: KDA_RECOMPUTE_MEMORY_FLA_VS_FROST.md
       - DeepSeek V4.1 CED and CSA2: DEEPSEEK_V41_CED_CSA2_ARCHITECTURE.md
       - DSA Backward Formula and Tensor Shapes: dsa-backward-formula-derivation-and-tensor-shapes.md
@@ -69,9 +71,11 @@ nav:
       - CAKE KDA Small-BH Parallelism: FLASHINFER_CAKE_KDA_SMALL_BH_K1_PARALLELISM.md
       - FlashInfer PR 4262 Optimizations: FLASHINFER_PR_4262_CORE_OPTIMIZATIONS.md
   - Distributed Systems:
+      - What Does Megatron Gain by Interleaving Its Pipeline?: MEGATRON_VPP_1F1B.md
       - CUDA VMM and Communication Layers: CUDA_VMM_COMMUNICATION_LAYERS.md
       - MoonEP Public API Visual Guide: MOONEP_PUBLIC_API_VISUAL_GUIDE.md
       - CUDA Graph Memory Reuse and Megatron Optimizations: CUDA_GRAPH_MEMORY_REUSE_AND_MEGATRON_OPTIMIZATIONS.md
+      - CUDA Graph Capture - Allowed and Unsafe Patterns: CUDA_GRAPH_CAPTURE_ALLOWED_AND_UNSAFE.md
   - About: about.md
 
 markdown_extensions:

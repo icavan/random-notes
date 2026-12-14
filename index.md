@@ -74,21 +74,30 @@ hide:
   </div>
 </div>
 
-<p class="section-kicker latest-kicker">ALL NOTES</p>
+<p class="section-kicker latest-kicker">ALL NOTES (23 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
 
 | Note | Topic | Focus |
 | --- | --- | --- |
 | [Scaling Packed KDA Context Parallelism on SM100: From Rank Summaries to 1.59×](SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS.md) | Attention | Crossing-only hierarchical exchange, packed AllGather, 2-wave SM100 piece sizing, and 128b steep-decay fast scan |
 | [Which Queries Should Cross a GPU Boundary?](CSA_CONTEXT_PARALLEL_SELECTION.md) | Attention | Causal work, long-document suffix routing, and measured CSA selection speedups |
+| [What Does Megatron Gain by Interleaving Its Pipeline?](MEGATRON_VPP_1F1B.md) | Systems | Interleaved 1F1B virtual pipeline schedules, bubble reduction, and activation-memory trade-offs |
 | [Mapping Tensor-Core Shape Efficiency on Blackwell and Hopper](BLACKWELL_HOPPER_MMA_SHAPE_MICROBENCHMARKS.md) | Kernels | BF16 tcgen05, weight-stationary reuse, WGMMA SS/RS, and shape-dependent SOL |
+| [CUDA Graph Memory: Reuse, Retention, and Capture Granularity](CUDA_GRAPH_MEMORY_REUSE_AND_MEGATRON_OPTIMIZATIONS.md) | Systems | Graph-private memory pools, pointer lifetimes, and Megatron capture granularity |
 | [DSpark Attention: From Flexible Masks to a 3.23× Speedup](DSPARK_ATTENTION_KERNEL_SELECTION_AND_OPTIMIZATION.md) | Attention | DSpark/DFlash mask geometry, five matched backends, interval predicates, and joint GQA backward |
+| [Deterministic GPU Row Relays: Why Software Ordering Still Needs a Hardware Cluster](DETERMINISTIC_RELAY_ORDERING_AND_HARDWARE_CLUSTER_LIVENESS.md) | Kernels | Producer-consumer relay ordering vs. SM scheduling liveness on hardware clusters |
 | [Deterministic DSA Backward: Private Shards to Cluster Relays](DSA_BACKWARD_DETERMINISM_PRIVATE_SHARDS_TO_CLUSTER_RELAYS.md) | Attention | Bounded waves, row-aware acquire/release relays, fixed reductions, and million-token workspace scaling |
+| [cuDNN-FE Flex Attention vs FA4 Sparse Masks](CUDNN_FE_FLEX_ATTENTION_VS_FA4_SPARSE_MASK.md) | Attention | Interval-endpoint `MaskPlan` compilation vs. FA4 sparse-mask execution |
 | [KDA Recompute Memory: FLA vs FROST](KDA_RECOMPUTE_MEMORY_FLA_VS_FROST.md) | Attention | Measured peaks, source-based memory accounting, and gradient-buffer lifetimes |
+| [Co-Designing Sparse Attention Backward Around What the GPU Actually Pays For](DSA_BWD_ADAPTIVE_Q_CLUSTER_CODESIGN.md) | Attention | Adaptive query clustering to cut irregular KV gathers and `dKV` global atomics |
+| [CUDA Graph Capture: Allowed and Unsafe Patterns](CUDA_GRAPH_CAPTURE_ALLOWED_AND_UNSAFE.md) | Systems | Capturable vs. dynamic control flow, host syncs, and graph-private allocator rules |
 | [B200 Locality Domain Probe](B200_LOCALITY_DOMAIN_PROBE.md) | Kernels | Per-SM pointer chasing, topology classification, and domain-aware scheduling |
-| [DSA Backward Formula and Tensor Shapes](dsa-backward-formula-derivation-and-tensor-shapes.md) | Attention | Forward-to-backward derivation and layout map |
-| [Adjacent-Query KV-Index Overlap](DSA_256K_QPAIR_KV_OVERLAP_OBSERVATIONS.md) | Attention | Measured locality at 256K context |
-| [Block-Scaled FP8 and FP4 Quantization](fp8-fp4-weight-quantization.md) | Kernels | Layout, transpose consistency, 1D vs. 2D scaling |
-| [CAKE KDA Prefill Highlights](FLASHINFER_CAKE_KDA_PREFILL_HIGHLIGHTS.md) | Attention | Numerical safety, SMEM reuse, ring buffers |
-| [Scaling K1 Parallelism for Small B × H](FLASHINFER_CAKE_KDA_SMALL_BH_K1_PARALLELISM.md) | Attention | Owner-helper scheduling and mailboxes |
-| [FlashInfer PR #4262 Core Optimizations](FLASHINFER_PR_4262_CORE_OPTIMIZATIONS.md) | Attention | End-to-end optimization summary |
+| [DeepSeek V4.1: CED and CSA2 Architecture Notes](DEEPSEEK_V41_CED_CSA2_ARCHITECTURE.md) | Attention | Causal encoding, compressed sparse attention, and cross-layer KV reuse |
+| [CUDA VMM and GPU Communication Layers](CUDA_VMM_COMMUNICATION_LAYERS.md) | Systems | Virtual memory mappings, fabric handles, NCCL, NVSHMEM, and MoonEP |
 | [MoonEP Public API Visual Guide](MOONEP_PUBLIC_API_VISUAL_GUIDE.md) | Systems | Buffer layouts and lifecycle |
+| [Block-Scaled FP8 and FP4 Quantization](fp8-fp4-weight-quantization.md) | Kernels | Layout, transpose consistency, 1D vs. 2D scaling |
+| [Adjacent-Query KV-Index Overlap](DSA_256K_QPAIR_KV_OVERLAP_OBSERVATIONS.md) | Attention | Measured locality at 256K context |
+| [DSA Backward Formula and Tensor Shapes](dsa-backward-formula-derivation-and-tensor-shapes.md) | Attention | Forward-to-backward derivation and layout map |
+| [Scaling K1 Parallelism for Small B × H](FLASHINFER_CAKE_KDA_SMALL_BH_K1_PARALLELISM.md) | Attention | Owner-helper scheduling and mailboxes |
+| [CAKE KDA Prefill Highlights](FLASHINFER_CAKE_KDA_PREFILL_HIGHLIGHTS.md) | Attention | Numerical safety, SMEM reuse, ring buffers |
+| [Engineering a Fast Hadamard Transform on Modern NVIDIA GPUs](FAST_HADAMARD_TRANSFORM_GPU_OPTIMIZATION.md) | Kernels | Butterfly factorization, hierarchical GPU communication, and CTA-dispatch amortization |
+| [FlashInfer PR #4262 Core Optimizations](FLASHINFER_PR_4262_CORE_OPTIMIZATIONS.md) | Attention | End-to-end optimization summary |
