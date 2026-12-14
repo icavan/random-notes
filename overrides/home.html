@@ -17,6 +17,7 @@
 
       <nav class="profile-nav" aria-label="Primary">
         <a class="is-active" href="{{ nav.homepage.url | url }}">Home</a>
+        <a href="#catalog">Catalog</a>
         <a href="{{ 'archive/' | url }}">Archive</a>
         <a href="#topics">Topics</a>
         <a href="{{ 'about/' | url }}">About</a>
@@ -53,14 +54,14 @@
       <section class="latest-note" aria-labelledby="latest-note-heading">
         <p class="section-label" id="latest-note-heading">Latest Note</p>
         <div class="latest-note__grid">
-          <a class="latest-note__figure" href="{{ 'DEEPSEEK_V41_CED_CSA2_ARCHITECTURE/' | url }}" aria-label="Read DeepSeek V4.1 CED and CSA2 Architecture Notes">
-            <img src="{{ 'pictures/deepseek-v41-ced-vs-decoder-only-en.png' | url }}" alt="DeepSeek V4.1 causal encoder and decoder architecture diagram">
+          <a class="latest-note__figure" href="{{ 'SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS/' | url }}" aria-label="Read Scaling Packed KDA Context Parallelism on SM100">
+            <img src="{{ 'pictures/kda-cp-perf-insights.png' | url }}" alt="SM100 KDA Optimization Insights: Baseline vs Optimized">
           </a>
           <div class="latest-note__copy">
-            <time datetime="2026-09-24">24 Sep 2026</time>
-            <h2><a href="{{ 'DEEPSEEK_V41_CED_CSA2_ARCHITECTURE/' | url }}">DeepSeek V4.1 CED and CSA2 Architecture Notes</a></h2>
-            <p>A detailed look at causal encoding, compressed sparse attention, cross-layer KV reuse, and the training and inference trade-offs behind the architecture.</p>
-            <a class="read-more" href="{{ 'DEEPSEEK_V41_CED_CSA2_ARCHITECTURE/' | url }}">Read more <span aria-hidden="true">→</span></a>
+            <time datetime="2026-12-14">14 Dec 2026</time>
+            <h2><a href="{{ 'SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS/' | url }}">Scaling Packed KDA Context Parallelism on SM100</a></h2>
+            <p>Crossing-only 2-level hierarchical exchange, packed AllGather with saved transitions, 2-wave SM100 piece sizing, and 128-bit steep-decay key scan—verified across 31 packed layouts on 8× B200.</p>
+            <a class="read-more" href="{{ 'SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS/' | url }}">Read more <span aria-hidden="true">→</span></a>
           </div>
         </div>
       </section>
@@ -68,32 +69,32 @@
       <section class="recent-notes" id="recent-notes" aria-labelledby="recent-notes-heading">
         <div class="section-heading">
           <h2 id="recent-notes-heading">Recent Notes</h2>
-          <a href="{{ 'archive/' | url }}">View all notes <span aria-hidden="true">→</span></a>
+          <a href="#catalog">Full catalog <span aria-hidden="true">↓</span></a>
         </div>
         <div class="notes-grid">
           <article class="note-row">
-            <time datetime="2026-09-24">24 Sep<br>2026</time>
-            <div><h3><a href="{{ 'DSA_256K_QPAIR_KV_OVERLAP_OBSERVATIONS/' | url }}">Adjacent-Query KV-Index Overlap in 256K DSA Training</a></h3><p>Measured KV-index locality for adjacent queries in long-context training.</p></div>
+            <time datetime="2026-12-09">09 Dec<br>2026</time>
+            <div><h3><a href="{{ 'CSA_CONTEXT_PARALLEL_SELECTION/' | url }}">Which Queries Should Cross a GPU Boundary?</a></h3><p>Causal work asymmetry, long-document suffix routing, and measured CSA selection speedups.</p></div>
           </article>
           <article class="note-row">
-            <time datetime="2026-09-22">22 Sep<br>2026</time>
-            <div><h3><a href="{{ 'CUDA_VMM_COMMUNICATION_LAYERS/' | url }}">CUDA VMM and GPU Communication Layers</a></h3><p>How virtual memory, fabric handles, NCCL, NVSHMEM, and MoonEP fit together.</p></div>
+            <time datetime="2026-11-28">28 Nov<br>2026</time>
+            <div><h3><a href="{{ 'MEGATRON_VPP_1F1B/' | url }}">What Does Megatron Gain by Interleaving Its Pipeline?</a></h3><p>Interleaved 1F1B virtual pipeline schedules, bubble reduction, and activation-memory trade-offs.</p></div>
           </article>
           <article class="note-row">
-            <time datetime="2026-09-03">03 Sep<br>2026</time>
-            <div><h3><a href="{{ 'fp8-fp4-weight-quantization/' | url }}">Block-Scaled FP8 and FP4 Weight Quantization</a></h3><p>Physical layouts, transpose consistency, and 1D versus 2D scaling.</p></div>
+            <time datetime="2026-11-17">17 Nov<br>2026</time>
+            <div><h3><a href="{{ 'BLACKWELL_HOPPER_MMA_SHAPE_MICROBENCHMARKS/' | url }}">Mapping Tensor-Core Shape Efficiency on Blackwell and Hopper</a></h3><p>BF16 tcgen05, weight-stationary reuse, WGMMA SS/RS, and shape-dependent SOL surfaces.</p></div>
           </article>
           <article class="note-row">
-            <time datetime="2026-09-03">03 Sep<br>2026</time>
-            <div><h3><a href="{{ 'MOONEP_PUBLIC_API_VISUAL_GUIDE/' | url }}">MoonEP Public API Visual Guide</a></h3><p>Buffer ownership, zero-copy views, communication plans, and lifecycle.</p></div>
+            <time datetime="2026-11-10">10 Nov<br>2026</time>
+            <div><h3><a href="{{ 'CUDA_GRAPH_MEMORY_REUSE_AND_MEGATRON_OPTIMIZATIONS/' | url }}">CUDA Graph Memory: Reuse, Retention, and Capture Granularity</a></h3><p>Graph-private memory pools, pointer lifetimes, and Megatron capture granularity.</p></div>
           </article>
           <article class="note-row">
-            <time datetime="2026-08-16">16 Aug<br>2026</time>
-            <div><h3><a href="{{ 'FLASHINFER_CAKE_KDA_SMALL_BH_K1_PARALLELISM/' | url }}">Scaling K1 Parallelism for Small B × H</a></h3><p>Owner-helper scheduling and bounded ring mailboxes for CAKE KDA.</p></div>
+            <time datetime="2026-11-05">05 Nov<br>2026</time>
+            <div><h3><a href="{{ 'DSPARK_ATTENTION_KERNEL_SELECTION_AND_OPTIMIZATION/' | url }}">DSpark Attention: From Flexible Masks to a 3.23× Speedup</a></h3><p>DSpark/DFlash mask geometry, five matched backends, interval predicates, and joint GQA backward.</p></div>
           </article>
           <article class="note-row">
-            <time datetime="2026-08-10">10 Aug<br>2026</time>
-            <div><h3><a href="{{ 'FAST_HADAMARD_TRANSFORM_GPU_OPTIMIZATION/' | url }}">Engineering a Fast Hadamard Transform on Modern NVIDIA GPUs</a></h3><p>Butterfly factorization, memory hierarchy, and CTA-dispatch amortization.</p></div>
+            <time datetime="2026-11-02">02 Nov<br>2026</time>
+            <div><h3><a href="{{ 'DETERMINISTIC_RELAY_ORDERING_AND_HARDWARE_CLUSTER_LIVENESS/' | url }}">Deterministic GPU Row Relays and Hardware Cluster Liveness</a></h3><p>Why producer-consumer software ordering still requires a hardware cluster for liveness.</p></div>
           </article>
         </div>
       </section>
@@ -101,9 +102,30 @@
       <section class="topic-index" id="topics" aria-labelledby="topic-index-heading">
         <p class="section-label" id="topic-index-heading">Browse by Topic</p>
         <div class="topic-index__links">
-          <a href="{{ 'FAST_HADAMARD_TRANSFORM_GPU_OPTIMIZATION/' | url }}"><span>01</span> GPU Kernels</a>
-          <a href="{{ 'dsa-backward-formula-derivation-and-tensor-shapes/' | url }}"><span>02</span> Attention Systems</a>
-          <a href="{{ 'CUDA_VMM_COMMUNICATION_LAYERS/' | url }}"><span>03</span> Distributed Systems</a>
+          <a href="#catalog-gpu-kernels"><span>01</span> GPU Kernels</a>
+          <a href="#catalog-attention-systems"><span>02</span> Attention Systems</a>
+          <a href="#catalog-distributed-systems"><span>03</span> Distributed Systems</a>
+        </div>
+      </section>
+
+      <section class="catalog-section" id="catalog" aria-labelledby="catalog-heading">
+        <div class="section-heading">
+          <h2 id="catalog-heading">Complete Catalog</h2>
+          <a href="{{ 'archive/' | url }}">Alphabetical archive <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="catalog-groups">
+          {% for section in nav %}
+            {% if section.is_section %}
+              <div class="catalog-group" id="catalog-{{ section.title | lower | replace(' ', '-') }}">
+                <h3>{{ section.title }} <span>({{ section.children | length }})</span></h3>
+                <ul>
+                  {% for item in section.children %}
+                    <li><a href="{{ item.url | url }}">{{ item.title }}</a></li>
+                  {% endfor %}
+                </ul>
+              </div>
+            {% endif %}
+          {% endfor %}
         </div>
       </section>
     </article>
