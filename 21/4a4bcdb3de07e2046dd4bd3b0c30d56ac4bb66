@@ -1,0 +1,18 @@
+KDA_VS_GDN_DECAY_CROSS_CHANNEL_FIX.md
+  h_4fcb07cc3ccaae 1-210
+index.md
+  h_4fcb07cc3ccaae 77,81
+mkdocs.yml
+  h_4fcb07cc3ccaae 60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "214a4bcdb3de07e2046dd4bd3b0c30d56ac4bb66",
+  "prompts": {},
+  "humans": {
+    "h_4fcb07cc3ccaae": {
+      "author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
