@@ -101,7 +101,104 @@ Instead of $\mathcal{O}(\varepsilon_{\mathrm{dot}} \|M\|)$ even at $\beta = 0$, 
 
 ---
 
-## 3. Why TF32 Is Not Enough: The 10-Bit Staircase Cliff and 16× Collapse
+## 3. Inside cuDNN-FE's Hybrid-Precision M Chain: TMEM Layout & WY Math Flow
+
+Why does the chain `packed_col_id_m` → `KS_M` → `Y_M` → `U_M` → `U_M @ K_restore^T` compute the span transition matrix $M_{\mathrm{buf}}$ in the first place?
+
+The key insight is that **$M_{\mathrm{buf}}$ satisfies the exact same recurrence as the state $H$, simply seeded with $M_0 = I \in \mathbb{R}^{K \times K}$ and $V = 0$**. That lets cuDNN-FE fuse both chain $H$ (TMEM columns `0–239`) and chain $M$ (TMEM columns `240–479`) inside one 16-warp CTA in `kda_summary_f16.py`, computing `K_decay`, `K_restore`, and $T_{\mathrm{inv}} = (I + L)^{-1}$ once and sharing them across both chains.
+
+![cuDNN-FE SM100 FROST hybrid-precision CP transition chain architecture](pictures/kda-cp-frost-hybrid-m-chain.png)
+
+### Step-by-step WY derivation inside one BT = 16 chunk
+
+Consider a single 16-token chunk ($t = 0, \dots, 15$) with entry state $M_{\mathrm{in}} = M_{\mathrm{buf}}^{(c)} \in \mathbb{R}^{K \times K}$, chunk-local inclusive $\log_2$ cumulative decay $g_t = \sum_{u=0}^{t} \log_2 \alpha_u$, and end-of-chunk decay $g_{\mathrm{last}} = g_{15}$.
+
+#### Step 1 — Rewrite each token step as "decay + rank-1 update"
+
+Setting $v_t = 0$ in the KDA recurrence gives $M_t = M_{t-1}\,\mathrm{diag}(\alpha_t)\,(I - \beta_t k_t k_t^\top)$. Define $u_t \in \mathbb{R}^K$ as the exact vector written along $k_t^\top$ at token $t$:
+
+```math
+u_t \;\triangleq\; -\beta_t\,\bigl(M_{t-1}\,\mathrm{diag}(\alpha_t)\,k_t\bigr)
+\quad\Longrightarrow\quad
+M_t = M_{t-1}\,\mathrm{diag}(\alpha_t) + u_t k_t^\top.
+```
+
+Unrolling this linear recurrence from chunk entry $M_{\mathrm{in}}$ up to token $t$ yields:
+
+```math
+M_{t-1}\,\mathrm{diag}(\alpha_t)
+= M_{\mathrm{in}}\,\mathrm{diag}(2^{g_t})
++ \sum_{s < t} u_s\,\bigl(k_s^\top\,\mathrm{diag}(2^{g_t - g_s})\bigr).
+```
+
+#### Step 2 — Plug into u_t to obtain the 16x16 WY triangular system
+
+Right-multiplying by $k_t$ and scaling by $-\beta_t$:
+
+```math
+u_t
+= -\beta_t\,M_{\mathrm{in}}\,\underbrace{\bigl(\mathrm{diag}(2^{g_t})\,k_t\bigr)}_{K_{\mathrm{decay}}[t]}
+\;-\; \sum_{s < t} u_s\,\underbrace{\beta_t\,\bigl(k_s^\top \mathrm{diag}(2^{-g_s})\,\mathrm{diag}(2^{g_t})\,k_t\bigr)}_{L[t,\,s]}.
+```
+
+Moving the sum to the left-hand side and stacking $u_0, \dots, u_{15}$ as the 16 columns of $U_M \in \mathbb{R}^{K \times 16}$ gives the triangular matrix system:
+
+```math
+U_M\,(I + L)^\top = -\beta \odot \bigl(M_{\mathrm{in}}\,K_{\mathrm{decay}}^\top\bigr).
+```
+
+Every box in Path B of the architecture diagram corresponds one-to-one with solving this system:
+
+1. **`packed_col_id_m` → `KS_M` (GEMM 1, BF16×BF16 → FP32)**:
+   ```math
+   KS_M = \mathrm{bf16}(M_{\mathrm{in}})\,K_{\mathrm{decay}}^\top \in \mathbb{R}^{K \times 16}.
+   ```
+   Projects the incoming transition $M_{\mathrm{in}}$ onto every token's key $k_t$, decayed forward from chunk start ($0$) to token $t$ by $2^{g_t}$.
+2. **`KS_M` → `Y_M` (CG1 FP32 residual → single BF16 cast)**:
+   ```math
+   Y_M = \mathrm{bf16}\!\bigl(-\beta \odot KS_M\bigr) \in \mathbb{R}^{K \times 16}.
+   ```
+   Identical to chain $H$'s `residual_operand` $Y_H = \mathrm{bf16}(\beta \odot (V - KS_H))$ with $V = 0$, keeping the $-\beta$ multiply in FP32 before a single cast.
+3. **`Y_M` → `U_M` (GEMM 2, BF16×BF16 → FP32)**:
+   ```math
+   U_M = Y_M\,(I + L)^{-\top} = Y_M\,T_{\mathrm{inv}}^\top \in \mathbb{R}^{K \times 16}.
+   ```
+   Resolves all 16 coupled intra-chunk Householder reflections ($s < t$) in parallel using the shared $T_{\mathrm{inv}} = (I + L)^{-1}$ produced by register-MMA warps 12 & 15.
+
+#### Step 3 — Advance all 16 rank-1 updates to the end of the chunk (GEMM 3)
+
+Unrolling $M_{15}$ from $M_{\mathrm{in}}$ to the end of the chunk ($g_{\mathrm{last}} = g_{15}$):
+
+```math
+M_{\mathrm{out}} = M_{15}
+= \underbrace{M_{\mathrm{in}}\,\mathrm{diag}(2^{g_{\mathrm{last}}})}_{\text{Path A: pure FP32 TMEM decay}}
++ \sum_{t=0}^{15} u_t\,\underbrace{\bigl(k_t^\top\,\mathrm{diag}(2^{g_{\mathrm{last}} - g_t})\bigr)}_{K_{\mathrm{restore}}[t]^\top}.
+```
+
+In matrix form, `GEMM 3` runs `mma_ts_step(..., accumulate=True)` to add $U_M K_{\mathrm{restore}}^\top$ **directly onto the already-decayed FP32 master state in `state_col_id_m`**:
+
+```math
+M_{\mathrm{buf}}^{(c+1)}
+= \underbrace{M_{\mathrm{buf}}^{(c)} \odot 2^{g_{\mathrm{last}}}}_{\text{Path A (FP32 } \texttt{fmul2}\text{)}}
++ \underbrace{\mathrm{bf16}(U_M)\,\mathrm{bf16}(K_{\mathrm{restore}})^\top}_{\text{GEMM 3 (FP32 TMEM acc)}}.
+```
+
+### Summary of stages and precision boundaries
+
+| Stage | Formula | Dtype boundary | Physical meaning |
+| --- | --- | --- | --- |
+| **Path A (TMEM decay)** | $M_{\mathrm{in}} \odot 2^{g_{\mathrm{last}}}$ | **FP32 → FP32** | Exact 24-bit homogeneous decay $0 \to 15$; never touches BF16 |
+| **`packed_col_id_m` → `KS_M`** | $\mathrm{bf16}(M_{\mathrm{in}})\,K_{\mathrm{decay}}^\top$ | **BF16×BF16 → FP32** | Alignment of $M_{\mathrm{in}}$ with each $k_t$ decayed $0 \to t$ |
+| **`KS_M` → `Y_M`** | $\mathrm{bf16}(-\beta \odot KS_M)$ | **FP32 → BF16** | Uncoupled rank-1 Householder erasure ($V = 0$) |
+| **`Y_M` → `U_M`** | $Y_M\,T_{\mathrm{inv}}^\top$ | **BF16×BF16 → FP32** | Coupled rank-1 updates accounting for earlier $s < t$ |
+| **`U_M @ K_restore^T`** | $\sum_t u_t (2^{g_{15}-g_t} k_t)^\top$ | **BF16×BF16 → FP32 acc** | Decays each token $t$'s update $t \to 15$ onto FP32 `state_col_id_m` |
+| **Cross-rank merge (`piece_chain.py`)** | $S_{r+1} = S_r M_r + H_r$ | **IEEE FP32 `ffma2`** | Pure SIMT FP32 prefix fold across pieces / CP ranks (no TF32) |
+
+Notice the crucial architectural synergy: CG0 (`cols 0–63`) and CG1 (`cols 64–127`) load the FP32 master `state_col_id_m` into registers **once** per chunk, fork those exact FP32 registers into the BF16 `packed_col_id_m` copy for `GEMM 1` while multiplying the **original unquantized FP32 registers** by $2^{g_{\mathrm{last}}}$ back into `state_col_id_m`, and never round-trip $M$ through global memory across all 16,384 chunks of a 256K rank.
+
+---
+
+## 4. Why TF32 Is Not Enough: The 10-Bit Staircase Cliff and 16× Collapse
 
 Before looking at the 1M-context benchmarks, it is worth examining **exactly how** TF32 fails inside a multiplicative `M_chunk @ M` chain — because the failure is far more dramatic than smooth rounding noise.
 
@@ -165,7 +262,7 @@ Even at **16K–64K context** (well short of 1M!), FLA-TF32 already hits **`2.0%
 
 ---
 
-## 4. Building an Exact 1M-Token FP64 Reference in 1.3 Seconds on GPU
+## 5. Building an Exact 1M-Token FP64 Reference in 1.3 Seconds on GPU
 
 Testing 1,048,576 tokens sequentially in FP64 on CPU (or in a 1M-iteration Python loop) is painfully slow. Because matrix multiplication is associative, we can compute an **exact FP64 transition oracle** on GPU in ~1.3 seconds per 1M-token case:
 
@@ -184,7 +281,7 @@ We self-verified this batched FP64 tree oracle against a naive sequential token-
 
 ---
 
-## 5. Measured 1M-Context Precision on NVIDIA B300
+## 6. Measured 1M-Context Precision on NVIDIA B300
 
 All measurements below were run on **NVIDIA B300 (SM 10.3)**, CUDA 13.0, cuDNN 9.20.0, PyTorch 2.12.1+cu130, CuTe DSL 4.9.0, Triton 3.7.1.
 
@@ -220,7 +317,7 @@ Each test runs **1,048,576 tokens** split across **4 CP ranks of 262,144 tokens 
 
 ---
 
-## 6. How Error Depends on Beta: The 15-Point Sweep
+## 7. How Error Depends on Beta: The 15-Point Sweep
 
 Because FROST's BF16 error only enters through the Householder term, varying $\beta$ cleanly exposes three distinct physical regimes. We swept 15 values of $\beta$ from `0.0` up to `1.95` (plus random $\beta = \sigma(\mathcal{N}(0, 1))$) on NVIDIA B300 against exact FP64.
 
@@ -277,7 +374,7 @@ Over 1M tokens, any active subspace with $\beta \ge 10^{-3}$ naturally decays be
 
 ---
 
-## 7. Practical Verdict: FLA vs. cuDNN-FE Precision
+## 8. Conclusion: Why BF16 Works Here (and When It Doesn't)
 
 Putting our CP `M` measurements together with our recent SM100 FROST precision fixes ([PR #3563](https://github.com/NVIDIA/cudnn-frontend/pull/3563) eliminating the `safe_gate` intermediate `dG` BF16 round-trip via CG2 fusion, and [PR #3564](https://github.com/NVIDIA/cudnn-frontend/pull/3564) removing the unnecessary `beta_sigmoid` BF16/FP16 round-trip across all 6 KDA kernels):
 
@@ -289,4 +386,13 @@ Putting our CP `M` measurements together with our recent SM100 FROST precision f
 | **Non-CP Forward ($O, H$)** | **Tie** (with PR #3564) | Both keep $H$ in FP32 with BF16 state GEMMs, FP32 `beta_sigmoid`, and FP32 `safe_gate`. |
 | **Backward ($dQ, dK, dG$) under `safe_gate=True`** | **FLA** | Even after PR #3563 + #3564, FLA runs intra-chunk backward matmuls in `bf16x3` (~21-bit) and $(I+L)^{-1}$ in FP32, while SM100 FROST runs single-BF16 `dA`/`dM_strict` and BF16 $(I+L)^{-1}$. |
 
-**Bottom line**: For standard production KDA training (`allow_neg_eigval=False`, $\beta \in (0, 1)$), **cuDNN-FE's SM100 FROST CP `M` chain is already accurate enough up to 1M context (`0.05%–0.58%` vs. exact FP64)** without paying the $3\times$ Tensor Core cost of `tf32x3`. The algebraic choice to keep diagonal decay in FP32 TMEM and isolate BF16 to the rank-16 Householder update is what makes single-BF16 CP work at million-token scale.
+### Why BF16 works for cuDNN-FE's CP M chain
+
+On paper, packing a $K \times K$ transition matrix to 7-bit BF16 every 16 tokens sounds strictly worse than 10-bit TF32 every 64 tokens. In practice, BF16 succeeds all the way to **1M context (`0.05%–0.58%` error vs. exact FP64)** because **four design choices work together**:
+
+1. **The $\mathcal{O}(1)$ diagonal decay stays pure 24-bit FP32 in TMEM.** By splitting $M_{\mathrm{buf}}^{(c)} \odot 2^{g_{\mathrm{last}}}$ out of the Tensor Core GEMM, cuDNN-FE completely avoids TF32's $2^{-18}$ quantization cliff — slow decay channels ($g_t \sim -10^{-6}$) never freeze to `1.0` and never drop off the 16× staircase.
+2. **BF16 rounding error is gated by $\beta$.** Because the BF16 copy `packed_col_id_m` only enters through $Y_M = -\beta \odot (M_{\mathrm{in}} K_{\mathrm{decay}}^\top)$, per-chunk rounding error scales as $\mathcal{O}(\varepsilon_{\mathrm{bf16}} \cdot \beta\,\|T^{-1}\|\,\|M\|)$ rather than $\mathcal{O}(\varepsilon_{\mathrm{dot}}\|M\|)$. When $\beta$ is tiny, BF16 noise is suppressed proportionally; when $\beta = 0$, error drops to FP32 level (`2e-7`).
+3. **Standard KDA ($\beta \in (0, 1)$, `allow_neg_eigval=False`) is self-damping.** Every Householder step $(I - \beta_t k_t k_t^\top)$ has eigenvalues in $(0, 1)$, so $T^{-1}$ stays well-conditioned and earlier BF16 rounding errors shrink over subsequent chunks rather than compounding (`max_abs <= 7e-4` across the entire $\beta \in [0, 1)$ sweep).
+4. **Every accumulation boundary is FP32.** Intra-rank updates accumulate directly into FP32 TMEM (`state_col_id_m += U_M @ K_restore^T`), the span summary writes FP32 to GMEM, and cross-piece / cross-rank CP folding (`piece_chain.py`) runs in pure IEEE FP32 SIMT FMA (`ffma2`) with zero TF32 truncation.
+
+The only regime where BF16 starts to lose precision (`1.8%–2.9%`, `max_abs = 6.2e-3`) is **`allow_neg_eigval=True` near $\beta \to 2$**, where Householder reflections stop damping errors and amplify BF16 rounding inside `blockwise_inverse.py`. For standard production KDA training (`allow_neg_eigval=False`), **cuDNN-FE's hybrid FP32-TMEM / BF16-tcgen05 CP `M` chain gives single-BF16 speed with million-token numerical stability — no `tf32x3` rewrite needed.**
