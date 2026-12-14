@@ -74,10 +74,11 @@ hide:
   </div>
 </div>
 
-<p class="section-kicker latest-kicker">ALL NOTES (26 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
+<p class="section-kicker latest-kicker">ALL NOTES (27 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
 
 | Note | Topic | Focus |
 | --- | --- | --- |
+| [Why FLA Needed TF32x3 for Context-Parallel KDA — While cuDNN-FE Survives BF16 at 1M Context](KDA_CP_TRANSITION_CHAIN_PRECISION_FLA_VS_CUDNN.md) | Attention | Multiplicative `M_chunk @ M` vs. split FP32 TMEM decay + BF16 rank-16 update, exact 1M-token GPU FP64 oracle, B300 1M benchmarks, and 15-point `beta` sweep |
 | [Future-Token Leakage in KDA — And How Causal Anchors Solve It](KDA_FUTURE_TOKEN_LEAKAGE_CAUSAL_ANCHOR.md) | Attention | Why BF16 rounding breaks midpoint anchor cancellation, step-by-step IEEE-754 walkthrough, causal vs non-causal matrices, and FLA's worst-case constant anchor |
 | [Why GDN Decay Splitting Breaks on KDA — And the Conservative Cross-Channel Fix](KDA_VS_GDN_DECAY_CROSS_CHANNEL_FIX.md) | Attention | Scalar vs per-channel gate commutativity, baton-relay counterexample, per-token `-300` operator-norm bound, and PRs #1286/#3314/#3345 |
 | [Triangular Inverse in Linear Attention: FLA, cuDNN, and FlashKDA](KDA_TRIANGULAR_INVERSE_FLA_CUDNN_FLASHKDA.md) | Attention | Forward substitution, blockwise Schur complement, and Neumann squaring across 9 kernel paths, precision trade-offs, and correlated-key blow-up |
