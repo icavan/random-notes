@@ -1,0 +1,18 @@
+SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS.md
+  h_4fcb07cc3ccaae 1-168
+index.md
+  h_4fcb07cc3ccaae 81
+mkdocs.yml
+  h_4fcb07cc3ccaae 59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1b0b67cc824aed696c2daf3bdb695e49b8a1a12e",
+  "prompts": {},
+  "humans": {
+    "h_4fcb07cc3ccaae": {
+      "author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
