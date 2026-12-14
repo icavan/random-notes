@@ -395,4 +395,22 @@ On paper, packing a $K \times K$ transition matrix to 7-bit BF16 every 16 tokens
 3. **Standard KDA ($\beta \in (0, 1)$, `allow_neg_eigval=False`) is self-damping.** Every Householder step $(I - \beta_t k_t k_t^\top)$ has eigenvalues in $(0, 1)$, so $T^{-1}$ stays well-conditioned and earlier BF16 rounding errors shrink over subsequent chunks rather than compounding (`max_abs <= 7e-4` across the entire $\beta \in [0, 1)$ sweep).
 4. **Every accumulation boundary is FP32.** Intra-rank updates accumulate directly into FP32 TMEM (`state_col_id_m += U_M @ K_restore^T`), the span summary writes FP32 to GMEM, and cross-piece / cross-rank CP folding (`piece_chain.py`) runs in pure IEEE FP32 SIMT FMA (`ffma2`) with zero TF32 truncation.
 
+### Is BF16 M equivalent to BF16 H? (And why upgrading M alone hits a floor)
+
+A natural follow-up question: since ordinary non-CP KDA (`kda_prefill_f16` and FLA's `chunk_fwd_h`) **already** casts the state operand $H^{(c)}$ to BF16 on every chunk, is cuDNN-FE's BF16 $M^{(c)}$ operand equivalent to BF16 $H^{(c)}$?
+
+**Almost — they share the exact same per-chunk error law, with two subtle differences caused by the nonlinearity of BF16 rounding:**
+
+```math
+\mathrm{bf16}\!\bigl(S_0 M^{(c)} + H_{\mathrm{local}}^{(c)}\bigr)
+\;\neq\;
+S_0\,\mathrm{bf16}\!\bigl(M^{(c)}\bigr) + \mathrm{bf16}\!\bigl(H_{\mathrm{local}}^{(c)}\bigr).
+```
+
+1. **Each row of $M_{\mathrm{buf}}$ literally is a BF16-operand $H$-state row** (initialized from a basis vector $e_i^\top$ with $V = 0$), so both share identical FP32 diagonal decay, identical $\mathcal{O}(\varepsilon_{\mathrm{bf16}} \cdot \beta\,\|T^{-1}\|)$ Householder rounding, and identical FP32 TMEM accumulation.
+2. **No $V$-scale masking on $M$ (advantage for $M$):** In non-CP $H$, the decayed $S_0 M^{(c)}$ is summed with $H_{\mathrm{local}}^{(c)}$ *before* rounding to BF16, so a large $V$ can mask a small carried $S_0$. In CP, $M^{(c)}$ evolves with $V = 0$ independently of $V$, and every matrix entry carries its own BF16 exponent — preserving 7 bits of relative precision even on small off-diagonal entries.
+3. **Different rounding trajectories across CP boundaries:** Non-CP rounds the combined state along one trajectory; CP rounds $M^{(c)}$ and zero-seed $H_{\mathrm{local}}^{(c)}$ separately, merges $S_r = S_{r-1} M_{r-1} + H_{r-1}$ in FP32, and then runs local prefill from $S_r$. As a result, CP and uncut differ by $\sim 10^{-4}\text{–}3 \times 10^{-3}$ (the normal BF16 recurrence floor) while $M \neq 0$, and match **bitwise** (`0.000e+00`) once $M$ decays to zero.
+
+This gives the ultimate engineering punchline: **because ordinary non-CP KDA already has a $\sim 10^{-3}$ BF16 floor from $\mathrm{bf16}(H^{(c)})$**, FLA-TF32 only broke end-to-end CP because TF32's multiplicative `M_chunk @ M` cliff created `208%–249%` error — orders of magnitude worse than BF16 $H$. Once cuDNN-FE puts $M$ on the **same hybrid FP32-decay / BF16-operand footing as $H$**, $M$ matches the precision tier of $H$ itself (`0.05%–0.58%` at 1M), so upgrading $M$ alone to FP32/`tf32x3` cannot push end-to-end KDA accuracy below the BF16 $H$ floor anyway.
+
 The only regime where BF16 starts to lose precision (`1.8%–2.9%`, `max_abs = 6.2e-3`) is **`allow_neg_eigval=True` near $\beta \to 2$**, where Householder reflections stop damping errors and amplify BF16 rounding inside `blockwise_inverse.py`. For standard production KDA training (`allow_neg_eigval=False`), **cuDNN-FE's hybrid FP32-TMEM / BF16-tcgen05 CP `M` chain gives single-BF16 speed with million-token numerical stability — no `tf32x3` rewrite needed.**
