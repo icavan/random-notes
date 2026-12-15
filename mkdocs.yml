@@ -57,6 +57,7 @@ nav:
       - B200 Locality Domain Probe: B200_LOCALITY_DOMAIN_PROBE.md
       - Block-Scaled FP8 and FP4 Quantization: fp8-fp4-weight-quantization.md
   - Attention Systems:
+      - Chasing a Megatron Hang to a 1-Bit mbarrier Phase ABA: MEGATRON_HANG_TO_CUDNN_INDEXER_BWD_MBARRIER_ABA.md
       - Why FLA Needed TF32x3 for CP KDA While cuDNN-FE Survives BF16 at 1M: KDA_CP_TRANSITION_CHAIN_PRECISION_FLA_VS_CUDNN.md
       - Future-Token Leakage in KDA and Causal Anchors: KDA_FUTURE_TOKEN_LEAKAGE_CAUSAL_ANCHOR.md
       - Why GDN Decay Splitting Breaks on KDA: KDA_VS_GDN_DECAY_CROSS_CHANNEL_FIX.md

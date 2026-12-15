@@ -74,10 +74,11 @@ hide:
   </div>
 </div>
 
-<p class="section-kicker latest-kicker">ALL NOTES (27 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
+<p class="section-kicker latest-kicker">ALL NOTES (28 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
 
 | Note | Topic | Focus |
 | --- | --- | --- |
+| [Chasing a 31-vs-1 Megatron Hang Down to a 1-Bit mbarrier Phase ABA in cuDNN-FE Indexer Backward](MEGATRON_HANG_TO_CUDNN_INDEXER_BWD_MBARRIER_ABA.md) | Attention | Flight Recorder + per-stream CUDA kernel dumps, live `cuda-gdb` SASS/register forensics, `MBAR_DQ_DONE` phase ABA (PR #2557), 100 µs delay repro, and `ROW_FREE` generation mixing (PR #2559) |
 | [Why FLA Needed TF32x3 for Context-Parallel KDA — While cuDNN-FE Survives BF16 at 1M Context](KDA_CP_TRANSITION_CHAIN_PRECISION_FLA_VS_CUDNN.md) | Attention | Multiplicative `M_chunk @ M` vs. split FP32 TMEM decay + BF16 rank-16 update, exact 1M-token GPU FP64 oracle, B300 1M benchmarks, and 15-point `beta` sweep |
 | [Future-Token Leakage in KDA — And How Causal Anchors Solve It](KDA_FUTURE_TOKEN_LEAKAGE_CAUSAL_ANCHOR.md) | Attention | Why BF16 rounding breaks midpoint anchor cancellation, step-by-step IEEE-754 walkthrough, causal vs non-causal matrices, and FLA's worst-case constant anchor |
 | [Why GDN Decay Splitting Breaks on KDA — And the Conservative Cross-Channel Fix](KDA_VS_GDN_DECAY_CROSS_CHANNEL_FIX.md) | Attention | Scalar vs per-channel gate commutativity, baton-relay counterexample, per-token `-300` operator-norm bound, and PRs #1286/#3314/#3345 |
