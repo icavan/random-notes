@@ -1,0 +1,18 @@
+MEGATRON_HANG_TO_CUDNN_INDEXER_BWD_MBARRIER_ABA.md
+  h_4fcb07cc3ccaae 1-487
+index.md
+  h_4fcb07cc3ccaae 77,81
+mkdocs.yml
+  h_4fcb07cc3ccaae 60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "95287c9cc4a44b806701ae87e497d0d5d87d6170",
+  "prompts": {},
+  "humans": {
+    "h_4fcb07cc3ccaae": {
+      "author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
