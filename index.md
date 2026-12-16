@@ -61,7 +61,7 @@ hide:
 
   <div class="topic-card" markdown>
   <span class="topic-card__number">02</span>
-  <h3>Attention Systems</h3>
+  <h3>Attention</h3>
   <p>DSA backward, CSA2, CAKE KDA, sparse selection, tensor shapes, and production optimization paths.</p>
   <a href="dsa-backward-formula-derivation-and-tensor-shapes/">View attention notes →</a>
   </div>

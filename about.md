@@ -11,6 +11,6 @@ Source files and revisions live in the [random-notes repository](https://github.
 ## Topics
 
 - **GPU kernels** — butterfly transforms, block scaling, tensor-core trade-offs, and launch amortization.
-- **Attention systems** — DSA, CSA2, KDA, backward derivations, cache structure, and scheduling.
+- **Attention** — DSA, CSA2, KDA, backward derivations, cache structure, and scheduling.
 - **Distributed systems** — CUDA VMM, expert parallelism, GPU-initiated networking, and buffer APIs.
 

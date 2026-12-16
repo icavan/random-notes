@@ -1,6 +1,6 @@
 # icavan / systems notes
 
-Technical notes on GPU kernels, attention systems, and distributed machine learning.
+Technical notes on GPU kernels, attention, and distributed machine learning.
 
 The published site is available at [icavan.github.io/random-notes](https://icavan.github.io/random-notes/).
 Browse every article and supporting document in the [Archive](https://icavan.github.io/random-notes/archive/).
