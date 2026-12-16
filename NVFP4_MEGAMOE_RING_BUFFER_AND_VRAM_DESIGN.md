@@ -1,6 +1,6 @@
 # Bounded Ring Buffers and VRAM Architecture in NVFP4 MegaMoE Training
 
-Expert-Parallel (EP) Mixture-of-Experts training has an unforgiving memory-scaling law. When $T$ tokens per rank route to top-$K$ experts across an EP group of size $\mathrm{EP}$, the worst-case number of routed token-expert rows a single rank can receive scales as $T \cdot \mathrm{EP} \cdot K$ — plus per-expert alignment padding for Tensor Core MMA and block-scaled scale factors. If intermediate workspaces, saved activations, and weight-gradient staging buffers are all sized linearly to that worst-case $O(T \cdot \mathrm{EP} \cdot K)$ bound, a single MoE layer easily consumes **multiple gigabytes of transient scratch and tens of gigabytes of saved activations** across a 60-layer model, even in 4-bit NVFP4.
+Expert-Parallel (EP) Mixture-of-Experts training has an unforgiving memory-scaling law. When $T$ tokens per rank route to top-K experts across an EP group of size $\mathrm{EP}$, the worst-case number of routed token-expert rows a single rank can receive scales as $T \cdot \mathrm{EP} \cdot K$ — plus per-expert alignment padding for Tensor Core MMA and block-scaled scale factors. If intermediate workspaces, saved activations, and weight-gradient staging buffers are all sized linearly to that worst-case $O(T \cdot \mathrm{EP} \cdot K)$ bound, a single MoE layer easily consumes **multiple gigabytes of transient scratch and tens of gigabytes of saved activations** across a 60-layer model, even in 4-bit NVFP4.
 
 While building the end-to-end NVFP4 MegaMoE training stack for cuDNN Frontend on Blackwell ([PR #3562](https://github.com/NVIDIA/cudnn-frontend/pull/3562), [PR #3626](https://github.com/NVIDIA/cudnn-frontend/pull/3626), [PR #3627](https://github.com/NVIDIA/cudnn-frontend/pull/3627), and [PR #3628](https://github.com/NVIDIA/cudnn-frontend/pull/3628)), we attacked this problem symmetrically across both forward and backward pipelines. This note documents the full memory architecture:
 
@@ -95,7 +95,7 @@ To see where every megabyte of VRAM actually goes in end-to-end NVFP4 MoE traini
 | Hidden dim $H$ | `5120` | `4096` | Token residual width |
 | Expert FFN dim $I$ | `2304` | `1280` | SwiGLU intermediate width (gate+up $= 2I$) |
 | Total experts $E$ (local $E_{\mathrm{loc}} = E / \mathrm{EP}$) | `384` (`48`) | `512` (`64`) | Local experts resident on each rank |
-| Top-$K$ | `6` | `8` | Active experts per token |
+| Top-K | `6` | `8` | Active experts per token |
 | Raw worst-case routes $T \cdot \mathrm{EP} \cdot K$ | `196,608` | `262,144` | All EP ranks routing to one rank |
 | Forward padded rows $P_{\mathrm{fwd}}$ (64-row align) | `199,680` | `266,176` | $\lceil T\cdot\mathrm{EP}\cdot K + 63 E_{\mathrm{loc}} \rceil_{64}$ |
 | Scale-factor padded rows $P_{\mathrm{sf}}$ (128-row align) | `202,752` | `270,336` | $\lceil T\cdot\mathrm{EP}\cdot K + 127 E_{\mathrm{loc}} \rceil_{128}$ |
