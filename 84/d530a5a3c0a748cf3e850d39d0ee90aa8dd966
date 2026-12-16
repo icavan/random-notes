@@ -1,0 +1,14 @@
+NVFP4_MEGAMOE_RING_BUFFER_AND_VRAM_DESIGN.md
+  h_4fcb07cc3ccaae 3,98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "84d530a5a3c0a748cf3e850d39d0ee90aa8dd966",
+  "prompts": {},
+  "humans": {
+    "h_4fcb07cc3ccaae": {
+      "author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
