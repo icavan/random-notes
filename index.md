@@ -74,10 +74,11 @@ hide:
   </div>
 </div>
 
-<p class="section-kicker latest-kicker">ALL NOTES (29 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
+<p class="section-kicker latest-kicker">ALL NOTES (30 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
 
 | Note | Topic | Focus |
 | --- | --- | --- |
+| [NVFP4 F8_128x4 Pre-Swizzling in MegaMoE Forward and Backward](NVFP4_F8_128X4_PRESWIZZLING_IN_MEGAMOE.md) | Kernels | First-principles `F8_128x4` layout (`4B`, `Q0..Q3`, warp lanes `0..31`), why Blackwell TMA & `tcgen05.cp` TMEM wiring need `(E, rb, kb, 32, 4, 4)`, pre-swizzling `w1^T`/`w2^T` to skip per-backward 5D permutes, and vectorized inline scale stores |
 | [Bounded Ring Buffers and VRAM Architecture in NVFP4 MegaMoE Training](NVFP4_MEGAMOE_RING_BUFFER_AND_VRAM_DESIGN.md) | Kernels | Whole-pipeline forward ring buffer (`70×–94×`, zero-ABA `retire[b]`, deadlock-free `R_min`), DeepSeek-V4.1 vs. Ling-3.2 tensor VRAM atlas, forward–backward dedup duality, and outer-window pure-`DENSE` `GroupedWgrad` (`-84%` WGrad, `-67%` peak on B300) |
 | [Chasing a 31-vs-1 Megatron Hang Down to a 1-Bit mbarrier Phase ABA in cuDNN-FE Indexer Backward](MEGATRON_HANG_TO_CUDNN_INDEXER_BWD_MBARRIER_ABA.md) | Attention | Flight Recorder + per-stream CUDA kernel dumps, live `cuda-gdb` SASS/register forensics, `MBAR_DQ_DONE` phase ABA (PR #2557), 100 µs delay repro, and `ROW_FREE` generation mixing (PR #2559) |
 | [Why FLA Needed TF32x3 for Context-Parallel KDA — While cuDNN-FE Survives BF16 at 1M Context](KDA_CP_TRANSITION_CHAIN_PRECISION_FLA_VS_CUDNN.md) | Attention | Multiplicative `M_chunk @ M` vs. split FP32 TMEM decay + BF16 rank-16 update, exact 1M-token GPU FP64 oracle, B300 1M benchmarks, and 15-point `beta` sweep |

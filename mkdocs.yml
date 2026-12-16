@@ -51,6 +51,7 @@ nav:
   - Home: index.md
   - Archive: archive.md
   - GPU Kernels:
+      - NVFP4 F8_128x4 Pre-Swizzling in MegaMoE: NVFP4_F8_128X4_PRESWIZZLING_IN_MEGAMOE.md
       - Bounded Ring Buffers and VRAM in NVFP4 MegaMoE Training: NVFP4_MEGAMOE_RING_BUFFER_AND_VRAM_DESIGN.md
       - Engineering a Fast Hadamard Transform: FAST_HADAMARD_TRANSFORM_GPU_OPTIMIZATION.md
       - Blackwell and Hopper MMA Shape Microbenchmarks: BLACKWELL_HOPPER_MMA_SHAPE_MICROBENCHMARKS.md
