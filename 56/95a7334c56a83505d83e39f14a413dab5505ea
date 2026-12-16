@@ -1,0 +1,18 @@
+NVFP4_F8_128X4_PRESWIZZLING_IN_MEGAMOE.md
+  h_4fcb07cc3ccaae 1-109
+index.md
+  h_4fcb07cc3ccaae 77,81
+mkdocs.yml
+  h_4fcb07cc3ccaae 54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5695a7334c56a83505d83e39f14a413dab5505ea",
+  "prompts": {},
+  "humans": {
+    "h_4fcb07cc3ccaae": {
+      "author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
