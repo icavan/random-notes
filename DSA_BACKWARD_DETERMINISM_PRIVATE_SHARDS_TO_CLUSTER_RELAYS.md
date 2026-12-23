@@ -22,7 +22,9 @@ Three generations of cuDNN Frontend's SM100 backward kernel put that observation
 
 A *wave* is a group of queries processed in one backward launch. The figures follow the same four queries through the generic M64 path. Each color identifies one query. Q0, Q2 and Q3 select row 7. Only Q3 selects row 25. Each `Q` in a sum stands for that query's contribution to one element of the row. A *plane* is a full FP32 array with one vector per KV row.
 
-The scratch totals in the upper right use a larger example with 16,384 queries, 1,048,576 KV rows, 64 heads, Dqk 576, Dv 512 and Top-K 2,048.
+**How to read the memory figures.** The drawings show four rows so we can follow individual writes. The colored ticks underneath count full FP32 planes for a larger case with 16,384 queries, 1,048,576 KV rows, 64 heads, Dqk 576, Dv 512 and Top-K 2,048. The totals include temporary GPU storage for backward, excluding inputs and final gradients.
+
+Each query touches just **one row in 512** at full Top-K. The first design still gives each active query room for all 1,048,576 rows. The second shares planes within a cluster and uses the sparse indices to decide who waits. The third uses the limited number of selections to bound how much extra room the entire wave can need.
 
 ## 1. Private shards give each writer a separate destination
 
@@ -40,7 +42,11 @@ After the last wave, the 128-plane kernel sums consecutive groups of eight in as
 1{,}048{,}576 \times 576 \times 4\ \mathrm{bytes} = 2.25\ \mathrm{GiB}
 ```
 
-Multiply by 128 and the planes take 288 GiB before the auxiliary statistics. The wave bounds the number of replicas, but every replica still spans the entire KV sequence.
+### What wave reuse saves
+
+Imagine keeping a private plane for every query until the final reduction. That hypothetical layout would take 16,384 × 2.25 GiB = **36 TiB**. The kernel processes 128 waves of 128 queries and reuses the same 128 planes in every wave. That cuts the plane allocation by a factor of 128, to **288 GiB**. Two FP32 statistics per query and head add 8 MiB, giving **288.008 GiB** of scratch.
+
+There is still substantial waste *within* a wave. A query deposits at most 2,048 vectors of 576 floats, or **4.5 MiB**, into its 2,304 MiB plane. Even if later waves fill more of that plane, the allocation has to cover every possible row from the start.
 
 **Look at row 25.** Only Q3 writes it. What would go wrong if all four queries shared that row? Nothing. Row 7 is where sharing needs a rule.
 
@@ -60,7 +66,19 @@ M_r \mathbin{\&} (2^i-1) = 0
 
 Two separate properties make this safe. GPU-scope release and acquire operations, together with CTA barriers, make the previous writer's update visible. Hardware cluster co-residency gives every predecessor a chance to run. The [relay liveness note](DETERMINISTIC_RELAY_ORDERING_AND_HARDWARE_CLUSTER_LIVENESS.md) explains why a static grid-wide ticket can deadlock.
 
-The automatic relay policy uses clusters of 4, 8 or 16 CTAs, leaving 32, 16 or 8 planes. With 16 CTAs per cluster, the million-token example needs **18 GiB of planes**, about 2 GiB of masks and 8 MiB of statistics. Stream order still governs reuse across waves, and a fixed fold combines the planes.
+### What sharing a plane saves
+
+In the drawing, four CTAs share one plane. The million-token plan groups 128 CTAs into eight clusters of 16. That removes 120 planes and saves **270 GiB**. For each row, the cluster now reserves one 2,304-byte FP32 vector for the accumulated gradient, plus a 16-bit mask per wave to track its writers.
+
+| Allocation | Calculation | Size |
+|---|---|---:|
+| Shared planes | 8 × 2.25 GiB | 18 GiB |
+| Writer masks | 128 waves × 8 clusters × 1,048,576 rows × 2 bytes | 2 GiB |
+| Query statistics | 16,384 queries × 64 heads × 8 bytes | 8 MiB |
+
+After paying for the masks, the net saving is **268 GiB**, or **93.1%**. Stream order still governs plane reuse across waves, and a fixed fold combines the planes.
+
+The cluster size determines how many planes to allocate. **Sparsity determines who has to wait.** An empty mask costs the same two bytes as a full one, but it creates no dependency. A row with a single writer needs no handoff.
 
 There are two costs left. We still reserve eight slots for row 25 even if Q3 is its only writer. On a popular row like row 7, the wait grows as more queries in the cluster select it.
 
@@ -90,15 +108,29 @@ The [destination assignment code](https://github.com/NVIDIA/cudnn-frontend/blob/
 
 For long runs, warps reduce fixed segments of 16 or 32 records, then merge the partials in segment order. A per-row count tracks how many planes have been initialized. The first writer stores directly, and the final fold skips untouched planes. An idle warp of the main kernel can already mark the next wave's writers. The [kernel's launch notes](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/python/cudnn/deepseek_sparse_attention/sparse_attention_backward/dsa_bwd_sm100_rank_shard_m64.py#L4-L87) describe which work can overlap.
 
+### How sparsity bounds the overflow pool
+
+Count the contributions in the third drawing. The four rows have 3, 2, 2 and 1 writers. With two planes, only the third writer on row 7 spills. With one plane, those same rows would spill 2, 1, 1 and 0 vectors. Dropping a plane trades a dense copy of **every** row for extra work on **only the rows that overflow**.
+
+For a row with $n_r$ writers and $P$ planes, the number of records used is the excess over $P$. Assuming unique active indices within each query, the whole wave satisfies
+
+```math
+R_{\mathrm{used}} = \sum_r \max(0,n_r-P)
+\;\le\; \sum_r n_r
+\;\le\; WK .
+```
+
+Here $W$ is the number of queries in the wave and $K$ is the Top-K width. This bound holds even if all queries pick exactly the same keys. The plan can reserve one record per possible Top-K slot, reuse that pool every wave, and handle any overlap pattern.
+
 ### Why a single dense plane works at 1M KV
 
-A wave of $W$ queries with Top-K width $K$ has at most $WK$ contributions before accounting for masked slots. Spread over $N$ KV rows, our full wave averages fewer than one contribution per row.
+Some paired plans use 74 queries per wave. The full M64 wave in this example has 148 queries and at most 148 × 2,048 = **303,104 slots**. Even if every slot selects a different row, **745,472 rows (71.1%) go untouched in that wave**. Across $N$ KV rows, the average at full width is
 
 ```math
 \frac{WK}{N} = \frac{148 \times 2{,}048}{1{,}048{,}576} \approx 0.289
 ```
 
-A popular row can still have 148 writers. Reserving 148 full planes to handle that one row would waste space everywhere else. The 148-query wave here is the full M64 configuration. Some paired plans use 74 queries. The [plane selection rule](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/python/cudnn/deepseek_sparse_attention/sparse_attention_backward/dsa_bwd_sm100_rank_shard_m64.py#L216-L255) uses the average density and a memory budget to choose a plane count $P$, with a floor of one. The overflow pool keeps even the hottest row within bounds.
+A popular row can still have 148 writers. The [plane selection rule](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/python/cudnn/deepseek_sparse_attention/sparse_attention_backward/dsa_bwd_sm100_rank_shard_m64.py#L216-L255) uses the average density and a memory budget to choose a plane count $P$, with a floor of one. The overflow pool keeps even the hottest row within bounds.
 
 With FP32 vectors of width $D$, each extra plane costs $4ND$ bytes, while a single overflow record costs just $4D$ bytes.
 
@@ -108,7 +140,14 @@ With FP32 vectors of width $D$, each extra plane costs $4ND$ bytes, while a sing
 \underbrace{4WKD}_{\mathrm{record\ pool}}
 ```
 
-The second term depends on **how many Top-K slots fit in one wave**. The plan reserves a full wave of records up front, even if very few spill. Changing the indices changes the work performed inside that pool. It leaves the allocation fixed for CUDA Graph replay.
+**Even the entire record pool is smaller than a second plane.** It holds 303,104 vectors × 2,304 bytes = **666 MiB**, just 28.9% of a 2,304 MiB plane. The plan picks one dense plane here. The first writer for each row writes directly into that plane. Every additional writer uses a record.
+
+| What the 148 queries select | Distinct rows | Records used | Records reserved |
+|---|---:|---:|---:|
+| Disjoint lists of 2,048 rows each | 303,104 | 0 | 303,104 |
+| All select the same 2,048 rows | 2,048 | 301,056 | 303,104 |
+
+Both extremes fit the same preallocated workspace. Overlap changes how much the next setup must read and reduce. The fixed allocation lets CUDA Graph replays change the indices without resizing the pool.
 
 | Scratch component at 1M KV | GiB |
 |---|---:|
@@ -118,7 +157,9 @@ The second term depends on **how many Top-K slots fit in one wave**. The plan re
 | Scaled LSE and O·dO | 0.0078 |
 | **Full scratch, rounded** | **3.035** |
 
-That is **84.8% less scratch than the cluster relay**. The [published workspace table](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/docs/operations/sparse_attention/dsa.md#L655-L666) and the host sizing functions agree.
+Going from eight dense planes to one frees 15.75 GiB. Replacing the relay masks frees another 2 GiB. The record pool and its metadata cost about 0.777 GiB, leaving a **net saving of 16.973 GiB (84.8%)** over the relay. The [published workspace table](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/docs/operations/sparse_attention/dsa.md#L655-L666) and the host sizing functions agree.
+
+**The saving depends on sparsity.** At fixed wave size, vector width and Top-K, doubling the KV length doubles the size of every dense plane. The record pool stays at 666 MiB. Per-row metadata still grows with KV length. If Top-K grows large enough, the pool can outweigh the planes it replaces, which is why the dispatcher compares both workspace sizes.
 
 ## What happens when many queries select the same keys?
 
