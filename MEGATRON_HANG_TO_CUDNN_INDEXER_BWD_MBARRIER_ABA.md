@@ -484,4 +484,4 @@ Why is waiting and arriving on the **same barrier** in the same loop iteration s
 - [NVIDIA/cudnn-frontend PR #2557 — `fix(dsa): prevent potential indexer backward hang from barrier ABA`](https://github.com/NVIDIA/cudnn-frontend/pull/2557)
 - [NVIDIA/cudnn-frontend PR #2559 — `fix(dsa): isolate indexer row-release generations`](https://github.com/NVIDIA/cudnn-frontend/pull/2559)
 - [Deterministic GPU Row Relays: Why Software Ordering Still Needs a Hardware Cluster](DETERMINISTIC_RELAY_ORDERING_AND_HARDWARE_CLUSTER_LIVENESS.md)
-- [Deterministic DSA Backward: Private Shards to Cluster Relays](DSA_BACKWARD_DETERMINISM_PRIVATE_SHARDS_TO_CLUSTER_RELAYS.md)
+- [Deterministic DSA Backward: Private Shards, Cluster Relays, and Conflict Ranks](DSA_BACKWARD_DETERMINISM_PRIVATE_SHARDS_TO_CLUSTER_RELAYS.md)

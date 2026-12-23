@@ -15,7 +15,7 @@ The concise conclusion is:
 
 > The per-row mask defines **who must go next**. The hardware cluster ensures that the CTA which must go next is **actually able to run**.
 
-This article complements [Deterministic DSA Backward: From Private FP32 Shards to Row-Aware Cluster Relays](DSA_BACKWARD_DETERMINISM_PRIVATE_SHARDS_TO_CLUSTER_RELAYS.md), which covers the larger memory and performance trade-off.
+This article complements [Deterministic DSA Backward: Private Shards, Cluster Relays, and Conflict Ranks](DSA_BACKWARD_DETERMINISM_PRIVATE_SHARDS_TO_CLUSTER_RELAYS.md), which covers the larger memory and performance trade-off.
 
 ## Three Terms That Must Not Be Conflated
 

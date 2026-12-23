@@ -1,337 +1,166 @@
-# Deterministic DSA Backward: From Private FP32 Shards to Row-Aware Cluster Relays
+# Deterministic DSA Backward: Private Shards, Cluster Relays, and Conflict Ranks
 
-DeepSeek Sparse Attention (DSA) backward has an awkward determinism problem. Every query touches only a Top-K subset of a long KV sequence, but many queries can select the same KV row. Their `dKV` contributions therefore collide, and ordinary global `atomicAdd` makes the FP32 accumulation order depend on GPU scheduling.
+Three query blocks on different SMs all select KV row 7. Which one gets to add its gradient first?
 
-The first deterministic SM100 implementation solved this by eliminating collisions altogether: bound each query wave, give every query CTA a private FP32 shard, and reduce the shards in a fixed tree. That design is simple, fast for moderate KV lengths, and requires no semaphore. Its weakness appears at million-token context, where 128 full-size FP32 shards can consume hundreds of GiB.
-
-The second design keeps the bounded wave and fixed final reduction, but replaces CTA-private shards with cluster-owned planes. CTAs sharing a plane use a packed, row-specific rank mask as a local acquire/release relay. Only writers that actually collide on the same KV row are ordered. This hybrid of spatial separation and fine-grained temporal ordering reduces the dominant workspace by up to 16x before mask overhead, while preserving a fixed addition order and CUDA Graph-safe execution.
-
-The two implementations are represented by [cuDNN Frontend PR #810](https://github.com/NVIDIA/cudnn-frontend/pull/810) and [PR #1770](https://github.com/NVIDIA/cudnn-frontend/pull/1770).
-
-This comparison focuses on the generic SM100-family M64 deterministic path. The specialized H128 D512/D576 two-CTA envelopes retain their separate fixed-owner design.
-
-## TL;DR
-
-- Deterministic `dKV` requires a repeatable FP32 addition order for all query CTAs that update the same KV row. It does not require all sparse work to be globally serialized.
-- **Version 1 uses pure spatial separation.** A bounded wave selects 32, 64, or 128 private FP32 shards. Each CTA is the sole writer of its shard, later waves reuse shards in stream order, and a fixed `128 -> 16 -> 1` tree handles the largest specialization.
-- Version 1 needs no semaphore and has a short correctness proof, but its large-query workspace is dominated by `128 * K8 * D8 * sizeof(float)`. At 1M KV and D576, the full scratch reaches about 288 GiB.
-- **Version 2 combines spatial separation with conflict-only temporal ordering.** A 128-CTA wave is divided into clusters of 4, 8, or 16 CTAs, leaving 32, 16, or 8 FP32 planes. CTAs in one cluster share a plane.
-- A setup kernel derives the exact writer set for every `(query wave, head block, KV row)` from the runtime Top-K indices. Writers to one row relay ownership in increasing cluster-rank order using GPU-scope acquire/release operations; unrelated rows continue independently.
-- The new protocol is semaphore-like, but it is not a grid-wide semaphore. Every possible predecessor belongs to the same co-scheduled thread-block cluster, so no resident CTA waits for an unscheduled owner.
-- The final plane fold remains fixed. Identical inputs therefore follow the same per-row rank order, wave order, and plane-reduction tree.
-- For H64, Dqk576, Dv512, Q=16K, Top-K 2048, and KV=1M, the measured full scratch falls from **288.008 GiB to 20.008 GiB**, a **93.1% reduction**. The upstream allocation does not fit on the 185 GiB test GPU.
-- The relay is not universally faster. Near its branch-entry thresholds it may trade latency for memory, while the measured D576 small-/medium-Q long-KV shapes improve by 1.6-3.2x because they avoid clearing and folding 128 mostly wasteful planes.
-- Both versions are deterministic within a fixed specialization. They are not required to be bitwise identical to each other because changing the plane count changes the FP32 reduction grouping.
-
-## Why Sparse dKV Is Nondeterministic
-
-For a KV row `k` and feature dimension `d`, DSA backward conceptually accumulates contributions from every query and head whose sparse index set contains `k`:
+In DeepSeek Sparse Attention (DSA) backward, a query scatters its gradient to the rows in its Top-K list. A global FP32 `atomicAdd` keeps concurrent updates from losing a contribution, but the GPU scheduler can change the order of additions. That matters even with three numbers. In FP32, adding one to $2^{24}$ rounds back to $2^{24}$.
 
 ```math
-dKV[k,d] = \sum_{q,h:\,k \in I(q)} \Delta_{q,h,k,d}
+(2^{24} - 2^{24}) + 1 = 1
+\qquad
+(2^{24} + 1) - 2^{24} = 0
 ```
 
-Here `I(q)` is the active Top-K index set for query `q`. The mathematical sum is well defined, but floating-point addition is not associative:
+Both orders are reproducible if we choose one and stick to it. **For every output element, the kernel needs a fixed addition tree.** Queries that touch unrelated rows can run freely.
 
-```math
-(a+b)+c \ne a+(b+c)
-```
+Three generations of cuDNN Frontend's SM100 backward kernel put that observation to work. For the same million-token example, scratch fell from **288.008 GiB to 20.008 GiB to 3.035 GiB**.
 
-If several CTAs issue `atomicAdd` operations to the same FP32 element, the hardware-visible serialization order may vary from run to run. The output can remain numerically accurate while failing bitwise reproducibility.
-
-The determinism requirement can therefore be stated more narrowly:
-
-> For each output element, make the order of all contributing FP32 additions independent of CTA scheduling.
-
-`dQ` and `dSink` are easier. The deterministic DSA path gives `dQ` a single writer and computes `dSink` with one CTA per head using a fixed traversal. The difficult output is `dKV`, whose sparse fan-in couples many queries to an irregular set of KV rows.
-
-## Version 1: Bounded Waves and Private FP32 Shards
-
-The first design removes write conflicts by construction.
-
-![Bounded-wave deterministic DSA backward with private FP32 shards](pictures/dsa-backward-determinism-private-shards.png)
-
-### Bound the dependency domain
-
-Queries are processed in same-stream waves. For the largest specialization, one launch contains at most 128 query CTAs. Let `w` be the wave number and `i` the CTA lane within that wave:
-
-```math
-q(w,i) = 128w + i
-```
-
-Each lane writes shard:
-
-```math
-\mathrm{shard}(w,i) = q(w,i) \bmod 128 = i
-```
-
-Within a wave, the mapping is injective: different CTAs always write different shards. CTA completion order can vary without changing any accumulation order because their storage never overlaps.
-
-Later waves reuse the same 128 shards, but they are separate kernel launches in one CUDA stream. Stream ordering gives a happens-before edge from wave `w` to wave `w+1`; no in-grid spin loop or ticket is needed.
-
-The production policy reduces the shard count for small query batches:
-
-| Declared query extent | Private dKV shards |
-|---:|---:|
-| `Q <= 128` | 32 |
-| `129 <= Q <= 256` | 64 |
-| `Q > 256` | 128 |
-
-The wave size follows the selected shard count. This preserves enough parallelism on SM100 while avoiding the full 128-plane allocation for genuinely small Q.
-
-### Fold shards in one fixed tree
-
-After all backward waves finish, the 128-shard specialization performs a two-stage FP32 reduction:
-
-1. Sum each consecutive group of eight shards in ascending shard order, producing 16 group sums.
-2. Sum those 16 group results in ascending order and convert to the output dtype.
-
-The same input produces the same per-shard values, and the same fixed fold tree combines them. That is sufficient for bitwise-stable `dKV`.
-
-### Why this version deliberately avoided a global semaphore
-
-A conventional grid-wide ticket chain is dangerous when the grid is larger than the GPU's resident capacity. Later-ticket CTAs can become resident first, occupy all execution slots while spinning, and prevent the predecessor CTA from ever being scheduled. DSA makes a coarse global ticket especially unattractive because one query scatters to many irregular KV rows; a single ticket serializes independent work and amplifies head-of-line blocking.
-
-Private shards replace temporal arbitration with spatial separation. This is the cleanest possible solution while the replicated workspace is affordable.
-
-### The memory wall
-
-Let `K8` and `D8` be the KV length and head dimension rounded up to multiples of eight. With batch size `B` and `P` private planes, the dominant dKV workspace is:
-
-```math
-W_{\mathrm{private}} = B \cdot P \cdot K8 \cdot D8 \cdot 4\ \mathrm{bytes}
-```
-
-For large Q, `P=128`. The allocation scales with the full KV extent rather than the number of selected rows. At D576 and 1M KV, those 128 FP32 replicas alone account for 288 GiB. The design bounds scheduling dependencies, but it does not bound memory strongly enough for million-token training.
-
-## The Key Insight Behind Version 2
-
-The old proof is stronger than necessary. It gives every CTA private storage even when two CTAs touch disjoint KV rows.
-
-DSA already provides the information needed for a narrower protocol: the Top-K indices reveal exactly which cluster ranks can collide on each KV row. Therefore:
-
-1. Keep several planes so independent clusters remain spatially separated.
-2. Share one plane within each co-scheduled cluster.
-3. Serialize only the ranks that update the same row.
-4. Keep stream-ordered wave reuse and the fixed final fold.
-
-This converts a 128-way full-tensor replication problem into a small number of full planes plus compact conflict metadata.
-
-## Version 2: Row-Aware Cluster Relay
-
-![Row-aware cluster relay for deterministic DSA backward](pictures/dsa-backward-determinism-row-aware-cluster-relay.png)
-
-The figure shows the cluster-8 and cluster-4 throughput tiers. The implementation also has a cluster-16 memory-first fallback, which uses the same protocol with eight FP32 planes.
-
-### 1. Replace CTA-private shards with cluster-owned planes
-
-The relay keeps a 128-CTA query wave but partitions it into thread-block clusters of size `C`. Query lane `i` maps to:
-
-```math
-\mathrm{rank}(i) = i \bmod C
-```
-
-```math
-\mathrm{plane}(i) = \left\lfloor \frac{i}{C} \right\rfloor
-```
-
-All `C` ranks in one cluster share a plane. The number of full FP32 planes becomes:
-
-```math
-P_{\mathrm{relay}} = \frac{128}{C}
-```
-
-| Cluster size `C` | Shared FP32 planes | Plane reduction vs. 128 |
-|---:|---:|---:|
-| 4 | 32 | 4x |
-| 8 | 16 | 8x |
-| 16 | 8 | 16x |
-
-Across clusters, storage remains disjoint. Arbitration is needed only among the ranks that share one plane.
-
-### 2. Build the exact writer mask from Top-K indices
-
-Before the main backward launch, a setup kernel scans the runtime Top-K list and builds a packed rank mask for each `(wave, head block, KV row)`.
-
-For a row `k`, bit `r` is set if cluster rank `r` will update `k`. Mask construction uses `atomicOr`, whose result is independent of insertion order. Invalid or inactive indices contribute no bit.
-
-A 32-bit word packs multiple rows:
-
-| Cluster size | Rank bits per KV row | KV rows per 32-bit word |
-|---:|---:|---:|
-| 4 | 4 | 8 |
-| 8 | 8 | 4 |
-| 16 | 16 | 2 |
-
-The mask is not an approximation or a replay heuristic. It is derived from the actual sparse indices for that execution. Ranks absent from a row's mask never enter that row's wait chain.
-
-### 3. Relay a conflicting row in increasing rank order
-
-Suppose row `k` has writer mask `{0, 5}`. Rank 0 updates the shared plane first, publishes its write with GPU-scope release semantics, and clears its ownership bit. Rank 5 waits only while a lower active bit remains, imports the predecessor's write with acquire semantics, and then adds its own contribution.
-
-For rank `r`, the lower-rank dependency mask is:
-
-```math
-L_r = M_k \mathbin{\&} \left((1 \ll r)-1\right)
-```
-
-Rank `r` may update row `k` once the live lower-rank bits have been cleared:
-
-```math
-L_r = 0
-```
-
-The resulting order is always the increasing sequence of active ranks in `M_k`, not the order in which CTAs happen to reach the row.
-
-Different rows have independent masks. If row `j` is written by ranks `{1, 4, 6}`, its chain progresses independently from row `k`. This is why the protocol is row-aware rather than a single cluster-wide lock.
-
-### 4. Why the relay cannot deadlock like a grid-wide ticket
-
-The relay waits only among CTAs in one hardware thread-block cluster. Cluster scheduling makes those ranks co-resident as a unit, so a waiting successor cannot occupy the machine while its required predecessor remains unscheduled.
-
-This distinction is fundamental:
-
-- **Grid-wide semaphore:** may create a dependency on a non-resident CTA.
-- **Cluster-local row relay:** every possible predecessor is already part of the co-scheduled cluster.
-
-The implementation still uses a CTA named barrier to propagate the handoff from the slot lanes that inspect masks to all reducer threads. GPU-scope fences and acquire/release mask operations order the global FP32 plane updates across CTAs.
-
-### 5. Reuse planes and fold them in a fixed order
-
-After a cluster finishes one wave, the next wave reuses the same planes only after the previous same-stream launch completes. H96/H128-style multiple head blocks are likewise serialized in launch order.
-
-Finally, the implementation folds the 8, 16, or 32 planes in a fixed FP32 tree. Determinism follows from four stable orders:
-
-1. Within one plane and KV row: increasing active cluster rank.
-2. Across planes: disjoint storage until the final fold.
-3. Across waves and head blocks: same-stream launch order.
-4. At output conversion: a fixed plane-reduction tree.
-
-## Workspace: Trading Full Planes for Packed Metadata
-
-The relay workspace includes the full FP32 planes and trailing packed masks:
-
-```math
-W_{\mathrm{relay}} = B \cdot P_{\mathrm{relay}} \cdot (K8 + R_{\mathrm{mask}}) \cdot D8 \cdot 4\ \mathrm{bytes}
-```
-
-For query waves of 128 CTAs and head blocks of 64 heads, the logical mask volume is proportional to:
-
-```math
-\left\lceil \frac{Q}{128} \right\rceil
-\cdot
-\left\lceil \frac{H}{64} \right\rceil
-\cdot
-\frac{K8}{32/C}
-```
-
-Those packed words are laid out in the trailing rows of each plane allocation. The mask cost grows with the number of query waves and head blocks, but it is much smaller than replicating an entire FP32 `K8 x D8` tensor 128 times.
-
-The plan-time policy balances workspace and throughput:
-
-| Condition | Selected deterministic path |
-|---|---|
-| Original bounded-wave workspace at most 16 GiB | Keep the 32/64/128 private-plane implementation |
-| Relay active and `Q < 8192` | Prefer cluster-8 / 16 planes |
-| Relay active and `Q >= 8192` | Prefer cluster-4 / 32 planes |
-| Preferred relay allocation exceeds 32 GiB | Use cluster-16 / 8-plane memory-first fallback |
-
-The long-query policy intentionally skips cluster-8 when its preferred allocation is too large: measurements found cluster-16 faster at the tested 393K-768K KV lengths while also retaining only half as many planes.
-
-## Side-by-Side Design Comparison
-
-| Axis | Version 1: private shards | Version 2: cluster relay |
+| Design | What determines where a query writes? | What fixes the order? |
 |---|---|---|
-| Main idea | Eliminate all concurrent writers through private storage | Share storage, then order only actual row conflicts |
-| Wave | 32, 64, or 128 query CTAs | 128 query CTAs |
-| Full FP32 planes | 32/64/128 | 8/16/32 |
-| Synchronization inside a wave | None | Per-row packed rank mask with acquire/release handoff |
-| Dependency domain | One writer per private shard | Active ranks for one KV row inside one co-scheduled cluster |
-| Sparse-row parallelism | Across all private shards | Across planes and across independent rows within a plane |
-| Deadlock defense | No in-grid waiting | Cluster co-residency; never waits on a non-resident owner |
-| Final reduction | Fixed shard fold | Fixed plane fold |
-| Best regime | Short/moderate KV where private planes are affordable | Long KV where full-plane replication dominates memory or traffic |
-| Main cost | Large clear, storage, and fold footprint | Setup kernel, packed masks, and conflict polling |
+| [Private shards · #810](https://github.com/NVIDIA/cudnn-frontend/pull/810) | Its position in the wave | Separate destinations and a fixed fold |
+| [Cluster relay · #1770](https://github.com/NVIDIA/cudnn-frontend/pull/1770) | Its cluster | Lower-ranked writers on the same row finish first |
+| [Conflict ranks · #2313](https://github.com/NVIDIA/cudnn-frontend/pull/2313) | Its position **among the writers of that row** | Unique destinations and an ordered overflow reduction |
 
-The important conceptual change is not “shards versus semaphores.” It is **pure spatial ordering versus a hybrid of spatial and row-local temporal ordering**.
+A *wave* is a group of queries processed in one backward launch. The figures follow the same four queries through the generic M64 path. Each color identifies one query. Q0, Q2 and Q3 select row 7. Only Q3 selects row 25. Each `Q` in a sum stands for that query's contribution to one element of the row. A *plane* is a full FP32 array with one vector per KV row.
 
-## Measured Memory and Performance
+The scratch totals in the upper right use a larger example with 16,384 queries, 1,048,576 KV rows, 64 heads, Dqk 576, Dv 512 and Top-K 2,048.
 
-The following measurements use BF16 H64, Dqk576, Dv512, Top-K 2048, and allocation-free prepared execution on GB200. Scratch values are the full reported workspace, not only the plane tensor.
+## 1. Private shards give each writer a separate destination
 
-| Q | KV | Upstream deterministic | Cluster-relay deterministic | Relay speedup | Scratch reduction |
-|---:|---:|---:|---:|---:|---:|
-| 257 | 65,537 | 8.946 ms / 18.002 GiB | 2.789 ms / 2.253 GiB | 3.21x | 87.5% |
-| 4,096 | 278,528 | 43.354 ms / 76.502 GiB | 27.453 ms / 9.697 GiB | 1.58x | 87.3% |
-| 16,384 | 524,288 | 99.973 ms / 144.008 GiB | 98.999 ms / 10.008 GiB | 1.01x | 93.1% |
-| 16,384 | 1,048,576 | not runnable / 288.008 GiB | not measured / 20.008 GiB | n/a | 93.1% |
+![Four query columns map to four private planes. Row 7 occupies planes 0, 2 and 3. Row 25 uses only plane 3.](pictures/dsa-backward-determinism-private-shards.png)
 
-The speedups at small and medium Q come from more than reduced capacity. Version 1 must clear and later fold every private plane, even when query work is too small to amortize that traffic. The relay removes most of those planes.
+**Move the decision about addition order out of the scatter.** Give each query thread block (CTA) in a wave its own plane. Q3 always writes plane 3, even if it reaches row 7 before Q0. Each CTA can finish as soon as it has written its own contributions.
 
-The trade-off is visible near branch-entry boundaries:
+The key to making that affordable is reuse. With a wave width of 128, query 3 writes plane 3, then query 131 writes the same plane in the next launch. Both launches run in one CUDA stream. That fixes the order across waves without making a resident CTA spin on a predecessor that the scheduler may not have admitted yet.
 
-| Relay tier | Q | KV | Upstream deterministic | Cluster relay | Latency change | Scratch change |
-|---|---:|---:|---:|---:|---:|---:|
-| cluster-8 / 16-plane | 4,096 | 65,536 | 16.967 ms | 23.618 ms | 39.2% slower | 87.3% lower |
-| cluster-4 / 32-plane | 16,384 | 131,072 | 49.858 ms | 57.753 ms | 15.8% slower | 74.3% lower |
+After the last wave, the 128-plane kernel sums consecutive groups of eight in ascending order, then folds the 16 partial sums in order. In the drawing, the zero in plane 1 reserves Q1's place even though Q1 never selected row 7.
 
-This is an intentional memory/performance policy, not a claim that the relay wins every shape. The old design remains the better fast path when its private workspace is affordable. The relay becomes increasingly attractive as KV grows and plane clear/fold traffic dominates.
+[Smaller plans](https://github.com/NVIDIA/cudnn-frontend/pull/1679) use 32 shards for up to 128 queries and 64 for up to 256. Larger plans use 128. For our long sequence, each plane alone takes 2.25 GiB.
 
-## Deterministic Does Not Mean Cross-Design Bitwise Identity
+```math
+1{,}048{,}576 \times 576 \times 4\ \mathrm{bytes} = 2.25\ \mathrm{GiB}
+```
 
-Both implementations guarantee repeatability for a fixed plan, input, and specialization. They need not produce identical bits across plane counts.
+Multiply by 128 and the planes take 288 GiB before the auxiliary statistics. The wave bounds the number of replicas, but every replica still spans the entire KV sequence.
 
-Version 1 groups contributions by 32, 64, or 128 shards. Version 2 groups them by 8, 16, or 32 cluster-owned planes and then applies a different fixed fold. Both orders are deterministic, but floating-point non-associativity allows their final low bits to differ.
+**Look at row 25.** Only Q3 writes it. What would go wrong if all four queries shared that row? Nothing. Row 7 is where sharing needs a rule.
 
-The correct validation contract is therefore:
+## 2. Cluster relays let writers share a plane
 
-- repeated executions of one plan are bitwise identical;
-- CUDA Graph replays remain bitwise identical while allowed tensor contents change;
-- results remain numerically aligned with the reference implementation;
-- changing the deterministic specialization does not promise cross-specialization bitwise equality.
+![The cluster mask for row 7 admits Q0, Q2 and Q3 in order. Row 25 has only Q3 and needs no handoff.](pictures/dsa-backward-determinism-row-aware-cluster-relay.png)
 
-Duplicate Top-K indices within one query row remain outside the deterministic contract. They can create multiple same-rank updates whose internal grouping is not covered by the inter-rank protocol.
+**Use the Top-K list to find out who must wait.** Divide the 128-CTA wave into hardware clusters. Each cluster owns one plane. A setup kernel scans the active Top-K entries and sets a bit for each writer in a row's cluster-local mask. The result of `atomicOr` is the same whichever CTA marks its bit first.
 
-## CUDA Graph Compatibility
+Read the bits in the figure from Q0 through Q3. Row 7 starts with writers `{0, 2, 3}`. Q0 goes first. Q2 can proceed as soon as Q0 publishes its update and clears its bit. Q1 never appears in this chain. Q3 follows Q2. On row 25, Q3 has no predecessor at all.
 
-The relay adds a setup kernel and shape-dependent specialization, but it does not make replay dynamic from the CPU's perspective.
+A writer at cluster rank $i$ can proceed once the live mask $M_r$ has no set bits below $i$.
 
-- Cluster size, plane count, workspace geometry, and kernel specialization are selected during plan compilation from declared Q, KV, head-dimension, and head-count extents.
-- Output and scratch allocation happen before capture.
-- `execute()` performs no host read, allocation, or JIT compilation.
-- The setup, backward waves, and fixed fold form a stable launch topology.
-- Runtime Top-K indices and device-side `topk_length` values may change between replays while tensor shapes and storage addresses remain fixed.
+```math
+M_r \mathbin{\&} (2^i-1) = 0
+```
 
-The cluster-16 path was validated with 100 repeated bitwise executions and CUDA Graph replay using poisoned outputs/workspace and changed device-side lengths. For the 1M-KV H64 case, warmed eager execution and graph replay were effectively identical: 104.579 ms versus 104.225 ms in the reported A/B run.
+Two separate properties make this safe. GPU-scope release and acquire operations, together with CTA barriers, make the previous writer's update visible. Hardware cluster co-residency gives every predecessor a chance to run. The [relay liveness note](DETERMINISTIC_RELAY_ORDERING_AND_HARDWARE_CLUSTER_LIVENESS.md) explains why a static grid-wide ticket can deadlock.
 
-## What This Design Teaches
+The automatic relay policy uses clusters of 4, 8 or 16 CTAs, leaving 32, 16 or 8 planes. With 16 CTAs per cluster, the million-token example needs **18 GiB of planes**, about 2 GiB of masks and 8 MiB of statistics. Stream order still governs reuse across waves, and a fixed fold combines the planes.
 
-### 1. Use the weakest ordering that proves correctness
+There are two costs left. We still reserve eight slots for row 25 even if Q3 is its only writer. On a popular row like row 7, the wait grows as more queries in the cluster select it.
 
-Private storage for every producer is easy to reason about, but it may encode far more separation than the output requires. The sparse index list exposes a smaller conflict graph; ordering that graph is enough.
+## 3. Conflict ranks turn a writer mask into an address
 
-### 2. Hardware scheduling guarantees can turn a risky protocol into a safe one
+![Each active query counts earlier writers of the same row. With two dense planes, Q3 gets an overflow record for row 7 and plane 0 for row 25.](pictures/dsa-backward-determinism-conflict-rank-records.png)
 
-A grid-wide spin chain can deadlock because residency is not guaranteed. A thread-block cluster changes the proof: all ranks in the dependency domain are co-scheduled. The same acquire/release idea becomes safe when its scope matches the hardware guarantee.
+**Count the earlier writers once, before the scatter.** The relay repeatedly asks whether any lower bit is still set. The `records` kernel asks how many lower bits were set in the first place. It builds the bitmap over the whole query wave, so each row gets its own compact numbering of writers.
 
-### 3. Determinism is an end-to-end addition tree
+```math
+c(i,r) = \mathrm{popcount}\!\left(M_r \mathbin{\&} (2^i-1)\right)
+```
 
-Ordering the main writer kernel is not sufficient. Wave reuse, multiple head blocks, the plane fold, and output conversion must all preserve a fixed sequence. The correctness argument has to cover the whole accumulation tree.
+Here $i$ is the logical position in the wave. On row 7, Q3 sees two earlier writers and gets rank 2. On row 25, the very same Q3 sees none and gets rank 0. **A query can change planes from one row to the next.**
 
-### 4. Memory optimization can also remove work
+### Where the extra writers go
 
-Reducing plane count saves capacity, but it also shortens workspace clearing and final folding. That is why the memory-bounded design can outperform the 128-plane baseline on long-KV shapes even after paying for mask construction and synchronization.
+Suppose the plan reserves two dense planes, as in the figure. Ranks 0 and 1 write planes 0 and 1. Higher ranks write private FP32 vectors in an overflow pool. All three contributions to row 7 can now be written concurrently.
 
-### 5. Keep the simple path
+1. Q0 writes `P0[7]`, Q2 writes `P1[7]`, and Q3 writes an overflow record.
+2. The next setup adds Q3's record to `P0[7]`. A final setup drains the last wave.
+3. The output kernel folds the initialized planes in increasing plane order. For this single wave, row 7 evaluates as `(Q0 + Q3) + Q2`.
 
-The relay has real overhead: mask construction, polling, fences, and barriers. A high-quality implementation does not replace a simple fast path with a universal complicated one. It dispatches to the relay only when the private-plane footprint justifies it.
+Compare that with the relay's `(Q0 + Q2) + Q3`. Substitute the three numbers from the opening example in Q0, Q2, Q3 order. The relay gives 1 and the records layout gives 0. Both repeat exactly.
 
-## Closing Perspective
+The [destination assignment code](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/python/cudnn/deepseek_sparse_attention/sparse_attention_backward/dsa_bwd_sm100_rank_shard_m64.py#L943-L993) can reserve space for different rows with an atomic counter. Their physical offsets can vary. Each row's records still appear in conflict-rank order within its reserved range. **The allocator can race without changing the arithmetic.**
 
-The two deterministic DSA backward designs solve the same numerical problem at different points on the memory/performance curve.
+For long runs, warps reduce fixed segments of 16 or 32 records, then merge the partials in segment order. A per-row count tracks how many planes have been initialized. The first writer stores directly, and the final fold skips untouched planes. An idle warp of the main kernel can already mark the next wave's writers. The [kernel's launch notes](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/python/cudnn/deepseek_sparse_attention/sparse_attention_backward/dsa_bwd_sm100_rank_shard_m64.py#L4-L87) describe which work can overlap.
 
-Version 1 says: **avoid arbitration by giving every active query lane private space**. Its bounded waves and fixed reduction tree are simple, robust, and efficient until the replicated KV-sized workspace becomes dominant.
+### Why a single dense plane works at 1M KV
 
-Version 2 says: **retain enough private space for parallelism, then arbitrate only the sparse rows that truly collide**. Thread-block clusters bound the wait domain, Top-K-derived masks expose the exact conflicts, acquire/release relays fix their order, and the existing stream/fold structure completes the deterministic proof.
+A wave of $W$ queries with Top-K width $K$ has at most $WK$ contributions before accounting for masked slots. Spread over $N$ KV rows, our full wave averages fewer than one contribution per row.
 
-The broader lesson is useful beyond sparse attention: when a deterministic GPU reduction runs out of memory, do not immediately choose between full replication and global serialization. Look for a middle ground where hardware-local co-scheduling and workload-derived conflict metadata can provide just enough ordering—and no more.
+```math
+\frac{WK}{N} = \frac{148 \times 2{,}048}{1{,}048{,}576} \approx 0.289
+```
+
+A popular row can still have 148 writers. Reserving 148 full planes to handle that one row would waste space everywhere else. The 148-query wave here is the full M64 configuration. Some paired plans use 74 queries. The [plane selection rule](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/python/cudnn/deepseek_sparse_attention/sparse_attention_backward/dsa_bwd_sm100_rank_shard_m64.py#L216-L255) uses the average density and a memory budget to choose a plane count $P$, with a floor of one. The overflow pool keeps even the hottest row within bounds.
+
+With FP32 vectors of width $D$, each extra plane costs $4ND$ bytes, while a single overflow record costs just $4D$ bytes.
+
+```math
+\underbrace{4PND}_{\mathrm{dense\ planes}}
+\quad + \quad
+\underbrace{4WKD}_{\mathrm{record\ pool}}
+```
+
+The second term depends on **how many Top-K slots fit in one wave**. The plan reserves a full wave of records up front, even if very few spill. Changing the indices changes the work performed inside that pool. It leaves the allocation fixed for CUDA Graph replay.
+
+| Scratch component at 1M KV | GiB |
+|---|---:|
+| One dense FP32 plane | 2.2500 |
+| 148 × 2,048 record slots | 0.6504 |
+| Row state, offsets, lists, destination codes and flags | 0.1265 |
+| Scaled LSE and O·dO | 0.0078 |
+| **Full scratch, rounded** | **3.035** |
+
+That is **84.8% less scratch than the cluster relay**. The [published workspace table](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/docs/operations/sparse_attention/dsa.md#L655-L666) and the host sizing functions agree.
+
+## What happens when many queries select the same keys?
+
+The most revealing comparison holds the shape fixed and changes only the indices. In the [B200 measurements from #2313](https://github.com/NVIDIA/cudnn-frontend/pull/2313), the causal mixture includes sink rows, a local window and a pool of popular keys. The dispersed case spreads the selections out. All rows below use H64, Dqk576, Dv512, Q=16,384 and Top-K 2,048.
+
+| KV rows | Top-K distribution | Earlier relay | Records | Speedup |
+|---:|---|---:|---:|---:|
+| 131,072 | Dispersed | 44.72 ms | 30.39 ms | 1.47× |
+| 131,072 | Causal mixture | 98.16 ms | 36.71 ms | 2.67× |
+| 524,288 | Dispersed | 102.64 ms | 37.01 ms | 2.77× |
+| 524,288 | Causal mixture | 369.98 ms | 40.98 ms | 9.03× |
+| 1,048,576 | Dispersed | 99.42 ms | 39.55 ms | 2.51× |
+| 1,048,576 | Causal mixture | 320.14 ms | 40.84 ms | 7.84× |
+
+At 1M KV, moving from dispersed indices to the causal mixture added **220.72 ms** to the relay and **1.29 ms** to records. This is consistent with the change in how a hot row is handled. Its writers can deposit their vectors independently, leaving the extra reduction work to the next setup. The timings measure the entire backward pass, so they do not isolate the cost of polling.
+
+The first transition had a different trade-off. In [#1770's separate GB200 comparison](https://github.com/NVIDIA/cudnn-frontend/pull/1770), at Q=4,096 and KV=65,536 the relay cut scratch by 87.3% but took 23.618 ms versus 16.967 ms for private shards. At KV=278,528 the relay won, 27.453 ms versus 43.354 ms. At 1M KV with Q=16,384 the private allocation exceeded the test GPU's memory. Its 288.008 GiB is a sizing result.
+
+## Which kernel runs today?
+
+For the [SM100/SM103 generic M64 dispatcher](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/python/cudnn/deepseek_sparse_attention/sparse_attention_backward/dsa_bwd_sm100_deterministic.py#L994-L1089), setting `deterministic=True` enables three choices of `deterministic_dkv_mode`.
+
+| Requested mode | Selection rule |
+|---|---|
+| `records` (default) | Use conflict ranks when the counters fit and the workspace fits within the old layout. Otherwise keep the old layout. |
+| `shards` | Use the earlier shape-based choice between private shards and cluster relay. |
+| `chain` | Try the ticketed row chains described below, then follow the `records` rule. |
+
+Under the [automatic shard policy](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/python/cudnn/deepseek_sparse_attention/sparse_attention_backward/dsa_bwd_sm100_deterministic.py#L101-L146), private planes give way to the relay above 16 GiB. The relay prefers clusters of eight below 8,192 queries and four otherwise. If the preferred allocation exceeds 32 GiB, it switches to 16.
+
+An explicit `deterministic_relay_cluster_size` forces the relay and is incompatible with `chain`. The specialized H128 D512 and D576 two-CTA paths also gained conflict-rank storage in #2313. They have separate selection rules and do not accept `chain`. Check the compiled plan's `scratch_workspace_bytes()` for the actual allocation.
+
+### A second use for conflict ranks
+
+The conflict-rank PR also includes a [chain variant](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/python/cudnn/deepseek_sparse_attention/sparse_attention_backward/dsa_bwd_sm100_rank_chain_m64.py#L4-L36). It stripes a row's ranks over several planes and orders writers within each plane by ticket. This saves the overflow pool. A CTA claims its ticket **after it starts**, and that ticket assigns its logical query position and head block. A predecessor with a lower ticket has therefore already started. This is a different progress guarantee from cluster co-residency.
+
+Chain uses at least three planes and a 19-bit plane-row address. It applies to Top-K widths up to 2,048 and KV extents up to roughly 174K, subject to workspace checks. **At 1M KV, requesting `chain` runs `records`** for the example above.
+
+### What repeatability covers
+
+The [replay tests](https://github.com/NVIDIA/cudnn-frontend/blob/baf7523d94c933b2abc4fbf7c38092506fd42250/test/python/deepseek_sparse_attention/cutedsl/test_DSA_determinism.py#L442-L493) compare output bytes for identical inputs on one GPU and software runtime, including runs with different scratch contents. You can update Top-K indices and lengths between CUDA Graph replays. Repeatability applies when the same inputs recur. Repacking sequences across waves can change the addition tree and the low bits of `dKV`.
+
+Repeated indices inside one query deserve special care. A bitmap has only one bit per query. If a query selects a row twice, `records` gives every occurrence of that row in the wave a private record and folds them in query and slot order. The chain variant handles repeats too. For a guarantee across all fallback layouts, keep the active indices unique within each query.
+
+Return to Q3. In the first kernel it owns plane 3 everywhere. In the second it waits behind Q0 and Q2 on row 7 but goes straight ahead on row 25. In the third it gets an overflow record on row 7 and the first dense slot on row 25. **The same Top-K information that tells a writer when to proceed can also tell it where to write.**

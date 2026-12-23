@@ -92,7 +92,7 @@ hide:
 | [CUDA Graph Memory: Reuse, Retention, and Capture Granularity](CUDA_GRAPH_MEMORY_REUSE_AND_MEGATRON_OPTIMIZATIONS.md) | Systems | Graph-private memory pools, pointer lifetimes, and Megatron capture granularity |
 | [DSpark Attention: From Flexible Masks to a 3.23× Speedup](DSPARK_ATTENTION_KERNEL_SELECTION_AND_OPTIMIZATION.md) | Attention | DSpark/DFlash mask geometry, five matched backends, interval predicates, and joint GQA backward |
 | [Deterministic GPU Row Relays: Why Software Ordering Still Needs a Hardware Cluster](DETERMINISTIC_RELAY_ORDERING_AND_HARDWARE_CLUSTER_LIVENESS.md) | Kernels | Producer-consumer relay ordering vs. SM scheduling liveness on hardware clusters |
-| [Deterministic DSA Backward: Private Shards to Cluster Relays](DSA_BACKWARD_DETERMINISM_PRIVATE_SHARDS_TO_CLUSTER_RELAYS.md) | Attention | Bounded waves, row-aware acquire/release relays, fixed reductions, and million-token workspace scaling |
+| [Deterministic DSA Backward: Private Shards, Cluster Relays, and Conflict Ranks](DSA_BACKWARD_DETERMINISM_PRIVATE_SHARDS_TO_CLUSTER_RELAYS.md) | Attention | How per-row writer ranks cut deterministic backward scratch from 288 GiB to 3 GiB at 1M KV |
 | [cuDNN-FE Flex Attention vs FA4 Sparse Masks](CUDNN_FE_FLEX_ATTENTION_VS_FA4_SPARSE_MASK.md) | Attention | Interval-endpoint `MaskPlan` compilation vs. FA4 sparse-mask execution |
 | [KDA Recompute Memory: FLA vs FROST](KDA_RECOMPUTE_MEMORY_FLA_VS_FROST.md) | Attention | Measured peaks, source-based memory accounting, and gradient-buffer lifetimes |
 | [Co-Designing Sparse Attention Backward Around What the GPU Actually Pays For](DSA_BWD_ADAPTIVE_Q_CLUSTER_CODESIGN.md) | Attention | Adaptive query clustering to cut irregular KV gathers and `dKV` global atomics |
