@@ -11,7 +11,7 @@ This note puts all **three settings side by side** in one quick-view diff table,
 | Setting | Codebase / Engines | Merged Baselines Included | Unmerged PRs Included |
 | --- | --- | --- | --- |
 | **cuDNN SM90 + unmerged fixes** | Hopper CUDA (`kda_hopper_cuda`: `kda_fused_sm90.cu`, `kda_bwd_sm90.cu`) + FP32 Summary (`kda_summary_hopper_cuda`: `kda_summary_sm90.cu`) | `#2473` (FP32 CP summaries), `#2482` (FP32 `P = Q_g^T dO`), `#2510` (`hi+lo` BF16 local `dC`/`dM`), `#2787` (G-only summary), `#3133` / `#3312` (packed reuse) | **#3255** (steep-decay fwd & bwd stabilization), **#3270** (rolling steep `dGate` suffix products), **#3345** (conservative opt-in history truncation) |
-| **cuDNN SM100 + unmerged fixes** | Blackwell FROST (`kda_frost`, `kda_summary_frost`: `kda_prefill_f16.py`, `kda_bprop_f16.py`, `kda_summary_f16.py`, `kda_bprop_summary_f16.py`) | `#1124` (blockwise Schur inverse), `#3100` (ping-pong `bprop_summary`), `#3387` (bitwise-identical summary speedup), `#3549` (128b steep-decay fast scan), `#3550` (register gates), **#3564** (FP32 post-sigmoid `beta`) | **#3563** (fused `safe_gate` backward in CG2 — removes BF16 `dG` round-trip), **#3179** (packed CP training API), **#3314** (conservative opt-in private summary decay pruning) |
+| **cuDNN SM100 + unmerged fixes** | Blackwell FROST (`kda_frost`, `kda_summary_frost`: `kda_prefill_f16.py`, `kda_bprop_f16.py`, `kda_summary_f16.py`, `kda_bprop_summary_f16.py`) | `#1124` (blockwise Schur inverse), `#1804` (FP32 BF16 `residual_operand`), `#3100` (ping-pong `bprop_summary`), `#3387` (bitwise-identical summary speedup), `#3549` (128b steep-decay fast scan), `#3550` (register gates), **#3564** (FP32 post-sigmoid `beta`) | **#3563** (fused `safe_gate` backward in CG2 — removes BF16 `dG` round-trip), **#3179** (packed CP training API), **#3314** (conservative opt-in private summary decay pruning) |
 | **FLA (Triton)** | `flash-linear-attention` `main` (`a59bc5df`: `fla/ops/kda/*`, `fla/ops/cp/*`) | `#1546` (`tf32x3` CP affine state chains), `bf16x3` `safe_gate` intra-chunk backward, causal constant anchor | — |
 
 ---
@@ -30,7 +30,7 @@ Legend: **Parity / Best** means at or above FLA precision; **Minor gap** means s
 | **`allow_neg_eigval=True` (`beta in (0, 2)`)** | **Declined** (fwd & bwd) | Supported (fwd, bwd, summary) | Supported (fwd, bwd, CP) | Feature gap on SM90; on SM100 watch 16-bit inverse & CP `M` when `beta -> 2` |
 | **Fused Q/K L2 norm (`eps`)** | Fwd fused (`sq + 1e-6`, FP32); **Bwd declines** | Fused fwd & bwd (`sq + 1e-6`, FP32 with `rsqrt(..., fastmath=True)`) | Fused fwd & bwd (`sq + 1e-6`, IEEE FP32 `rsqrt`) | **Parity** (~1–2 ULP fastmath diff on SM100) |
 | **Triangular inverse `(I + L)^{-1}`** | Fwd (`16x16`): **FP32** 4-way FMA fwd-sub -> `BF16`; Bwd (`64x64`): **FP32** `16x16` fwd-sub + **FP32** `16->32->64` merge -> `BF16` | `4x4` exact series + `4->8->16` Schur complement using **16-bit (`io_dtype`) MMA** with FP32 acc -> `io_dtype` (`blockwise_inverse.py`, #1124) | **FP32** `16x16` fwd-sub + **TF32** `16->64` merge -> `io_dtype` | **Minor gap on SM100** (benign for `allow_neg_eigval=False, l2norm=True`; widens if `beta -> 2` or unnormalized `k`) |
-| **Forward residual `Y = beta * (V - K S)`** | **FP32** `V - KS` and **FP32** `beta` scaling before BF16 cast | Casts `KS` to **`io_dtype`**, then **`sub_f16x2` + `mul_f16x2`** (`kda_prefill_f16`, `kda_summary_f16`, `kda_recompute_f16`) | **FP32** `V - W S` (FP32 `beta` absorbed into `W`) before single cast | **Easiest remaining SM100 gap** (BF16 cancellation when `V ~= KS` plus 7-bit `beta_pack`) |
+| **Forward residual `Y = beta * (V - K S)`** | **FP32** `V - KS` and **FP32** `beta` scaling before BF16 cast | **BF16 fixed by #1804 (`residual_operand`):** **FP32** `V - KS` and **FP32** `beta` before single cast; **FP16 only** still casts `KS`/`beta` to FP16 and uses `sub_f16x2` + `mul_f16x2` (`common/residual.py`) | **FP32** `V - W S` (FP32 `beta` absorbed into `W`) before single cast | **Parity on BF16 (#1804)**; minor FP16-only gap in `residual.py` |
 | **Intra-chunk decay stability & anchoring** | **Fixed by #3255 + #3270**: detects dangerous steep chunks and uses bounded direct per-token interval products in fwd & bwd (no `0 * Inf = NaN`, no clamp) | Unanchored for `BF16 + safe_gate + l2norm + lb >= -5.0` (max prefix `-115.4`, safe in BF16/FP32, zero future leakage); steeper/FP16/unnormalized auto-switch to `STEEP_FAST` (#3549) -> `STEEP_EXACT` | Causal first-token / constant anchor `C = G_0 - 0.5 (BT - 1) s` (`safe_gate` requires `lb in [-5, 0)`) | **Parity** (all three avoid `0 * Inf = NaN` and future-token leakage) |
 | **History / decay truncation** | **Fixed by #3345**: disabled by default; explicit opt-in uses conservative cross-channel bound | **Fixed by #3314**: disabled by default; explicit opt-in uses conservative cross-channel bound on private fwd summaries | Never truncates | **Parity by default** (unsafe fixed-channel truncation removed) |
 | **Backward intra-chunk `dA` / `dM` / `P = Q_g^T dO`** | **#2482**: `P` in **FP32**; **#2510**: **`hi + lo` BF16** (~15-bit) for local `dC`/`dM` | **Single `io_dtype` (BF16/FP16)** for `dA` and `dM_strict` tcgen05 GEMMs (`kda_bprop_f16.py`) | **`bf16x3`** (~21-bit) for `safe_gate` intra-bwd + FP32 `dAqk`/`dAkk` | **Main structural SM100 gap** (SM90 #2510 and FLA both carry extra precision on backward intra-chunk derivatives) |
@@ -62,9 +62,9 @@ With **#3564** already merged (keeping post-sigmoid `beta` in FP32 across all 6 
 
 ---
 
-## 3. The Three Genuine Remaining Precision Gaps on SM100 FROST
+## 3. The Remaining Precision Gaps on SM100 FROST
 
-Once `#3563` lands alongside `#3564`, only **three real precision differences** remain where SM100 FROST is measurably lower precision than FLA (and, on items 1–3, lower precision than SM90 CUDA as well):
+Once `#3563` lands alongside `#3564` and `#1804`, only **two regime-dependent gaps** and **one FP16-only cleanup** remain where SM100 FROST is measurably lower precision than FLA (and, on items 1–2, lower precision than SM90 CUDA as well):
 
 ### Gap 1 (Structural): Backward intra-chunk `dA` and `dM_strict` in single BF16
 
@@ -79,30 +79,21 @@ In backward, intra-chunk gradients flow through the `BT x BT` score and WY deriv
 - **Why it matters:** On long-context `safe_gate=True` training, single-BF16 quantization of `dA` and `dM_strict` is now the primary reason SM100 FROST backward `dG` / `dQ` / `dK` drifts slightly more from FP64 than FLA and SM90.
 - **Trade-off:** Splitting `dA` / `dM_strict` into `hi + lo` BF16 tiles on SM100 `tcgen05` doubles those intra-chunk MMAs and adds SMEM/register pressure, so it has a real performance cost and should be measured carefully against actual training loss curves before adopting.
 
-### Gap 2 (Low-effort win): Forward `Y = beta * (V - K S)` in 16-bit (`sub_f16x2` + `mul_f16x2`)
-
-Even after `#3564` kept `sBeta_raw` in FP32 SMEM, the forward state residual in `kda_prefill_f16.py` (as well as `kda_summary_f16.py` and `kda_recompute_f16.py`) still converts TMEM `KS` from FP32 down to `io_dtype` *before* subtracting from `V`, and then multiplies by a BF16/FP16-packed `beta_pack`:
-
-```python
-# Current SM100 FROST (kda_prefill_f16.py)
-state_k_lo = fp32_to_fp16(state_k_vec_lo[2*i], state_k_vec_lo[2*i + 1], dtype=cfg.io_dtype)
-y_lo[i] = mul_f16x2(beta_pack[i], sub_f16x2(raw_v_frag_lo[i], state_k_lo, cfg.io_dtype), cfg.io_dtype)
-```
-
-By contrast, both **SM90 CUDA** (`kda_fused_sm90.cu`) and **FLA** compute the residual subtraction and `beta` scaling in **FP32** and perform a **single** cast to `BF16`/`FP16` afterward:
-
-```math
-Y_{\mathrm{io}} = \mathrm{cast}_{\mathrm{io}}\!\Bigl(\beta_{\mathrm{fp32}} \cdot \bigl(V_{\mathrm{fp32}} - (KS)_{\mathrm{fp32}}\bigr)\Bigr).
-```
-
-- **Why it matters:** When the recurrent state already predicts `V` well (`V ~= KS`, the normal steady state of delta-rule memory), rounding `KS` to 7-bit BF16 before subtraction causes classic catastrophic cancellation, and multiplying by 7-bit `beta_pack` reintroduces `±0.4%` quantization right after `#3564` removed it from `sBeta_raw`.
-- **Trade-off:** Very small change (convert `raw_v` pair to FP32, do `fsub2` + `fmul2` with FP32 `beta`, then a single `fp32_to_fp16`), minimal register/latency impact — easily the highest-ROI precision cleanup left on SM100.
-
-### Gap 3 (Regime-dependent): 16x16 triangular inverse in 16-bit MMA (`blockwise_inverse.py`)
+### Gap 2 (Regime-dependent): 16x16 triangular inverse in 16-bit MMA (`blockwise_inverse.py`)
 
 SM100 FROST replaced Neumann squaring with a `4x4 -> 8x8 -> 16x16` blockwise Schur complement (`#1124`), which eliminated the catastrophic blow-ups on correlated keys (see [Triangular Inverse in Linear Attention](KDA_TRIANGULAR_INVERSE_FLA_CUDNN_FLASHKDA.md)). However, its 6 warp-level MMAs still cast operands to `io_dtype` (`BF16`/`FP16`), whereas SM90 CUDA and FLA solve the `16x16` diagonal blocks in **FP32** forward substitution.
 
 - **When it matters:** For standard `allow_neg_eigval=False` with L2-normalized keys (`beta in (0, 1)`, `||k|| = 1`), the `16x16` matrix is well-conditioned and error stays at `0.17%` (nearly at the `0.12%` BF16 storage floor). It only becomes noticeable if `allow_neg_eigval=True` (`beta -> 2`) or `l2norm=False`.
+
+### Gap 3 (FP16-only): Packed `sub_f16x2` / `mul_f16x2` in `common/residual.py`
+
+PR **#1804** already upgraded **BF16** `Y = beta * (V - KS)` (and backward `residual_pair` for `dBeta`) across all FROST KDA kernels to pure **FP32** arithmetic before a single cast to `BF16`:
+
+```math
+Y_{\mathrm{bf16}} = \mathrm{cast}_{\mathrm{bf16}}\!\Bigl(\beta_{\mathrm{fp32}} \cdot \bigl(V_{\mathrm{fp32}} - (KS)_{\mathrm{fp32}}\bigr)\Bigr).
+```
+
+Only the **`FP16`** branch in `python/cudnn/linear_attention/frost/common/residual.py` still rounds `projection` and `beta` to FP16 first and runs `sub_f16x2` + `mul_f16x2`. Because FP16 has a 10-bit mantissa (and BF16 is standard for training), this is low-priority unless FP16 KDA training encounters `V ~= KS` cancellation or `|KS| > 65504`.
 
 ---
 
@@ -124,6 +115,6 @@ Three other differences show up in any static audit of SM100 FROST vs. FLA, and 
 - **If you are on Hopper (SM90)** with `#3255` + `#3270` + `#3345`: numerical precision on the supported path (`BF16`, external FP32 `safe_gate`/`beta_sigmoid`/`l2norm` in backward, FP32 CP summaries `#2473`, FP32 `P` `#2482`, `hi+lo` BF16 `dC`/`dM` `#2510`) is **already on par with or tighter than FLA** — the main limits are feature coverage (`BF16`-only, no `allow_neg_eigval`, no fused bwd transforms, no grouped-KV bwd).
 - **If you are on Blackwell (SM100 FROST)** with `#3564` (merged) + `#3563` + `#3179` + `#3314`: you get full feature parity (`BF16`/`FP16`, fused `safe_gate` + `beta_sigmoid` + `l2norm`, grouped-KV, `allow_neg_eigval`, and packed CP), and the two major training bugs (`beta_sigmoid` gradient death and `safe_gate` intermediate `dG` BF16 round-trip) are gone.
 - **Remaining SM100 precision backlog (ordered by ROI):**
-  1. Compute forward `Y = beta * (V - KS)` in **FP32** before the single `io_dtype` cast (`kda_prefill_f16`, `kda_summary_f16`, `kda_recompute_f16`).
+  1. *(Only if using `FP16` training)* Unify the `FP16` branch of `common/residual.py` (`residual_operand` + `residual_pair`) to match BF16's single-cast FP32 path (`#1804`).
   2. *(Only if using `allow_neg_eigval=True` or `l2norm=False`)* Move `16x16` `blockwise_inverse.py` from 16-bit MMA to FP32 forward substitution.
   3. *(Only if long-context backward `dG`/`dQ`/`dK` shows measurable drift)* Add `hi + lo` BF16 split for `dA` / `dM_strict` in `kda_bprop_f16.py` to match SM90 `#2510` and FLA's `bf16x3`.
