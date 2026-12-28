@@ -1,0 +1,25 @@
+KDA_PRECISION_AND_FEATURE_MATRIX_SM90_SM100_FLA.md
+  s_7c989a397a234f::t_a77c2b4b78d1fd 14,33,65,67,82,84,86,88-90,93,96,118
+index.md
+  s_7c989a397a234f::t_f56751539e7e85 81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "e2a7ef671311cc382ddc4fcbdaaf67e06a43faf1",
+  "prompts": {},
+  "sessions": {
+    "s_7c989a397a234f": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "d5ac4fc3-8ead-47d3-8587-2201641f2e7e",
+        "model": "gemini-4-neon-high"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a77c2b4b78d1fd": 40,
+    "t_f56751539e7e85": 40
+  }
+}

@@ -1,0 +1,25 @@
+DSA_BACKWARD_DETERMINISM_PRIVATE_SHARDS_TO_CLUSTER_RELAYS.md
+  s_c6435f73bd4474::t_f994ddce5ee98f 27,127,143,162
+  s_c6435f73bd4474::t_ce1e398fbde596 25,45-49,69-81,111-124,133,145-150,160
+  s_c6435f73bd4474::t_62e8620cb52a9e 26,144,161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "e829aafa809eaf5660adf22e132873cf00bfe739",
+  "prompts": {},
+  "sessions": {
+    "s_c6435f73bd4474": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a0fa-28ef-7010-824e-d8c3b92dfffb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ce1e398fbde596": 4,
+    "t_f994ddce5ee98f": 4
+  }
+}

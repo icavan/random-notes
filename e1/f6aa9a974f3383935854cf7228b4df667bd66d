@@ -1,0 +1,35 @@
+overrides/home.html
+  s_6b2aa45442459d::t_16ebfdf3361b07 57-58,61-64,75-78
+mkdocs.yml
+  s_6b2aa45442459d::t_16ebfdf3361b07 54
+twosum.md
+  s_6b2aa45442459d::t_defb450eb8dcc8 1-2,4-21,23-31,33-48,56-75
+  s_6b2aa45442459d::t_d358bfefccf5fa 3,22,32
+  s_6b2aa45442459d::t_16ebfdf3361b07 49-55
+index.md
+  s_6b2aa45442459d::t_16ebfdf3361b07 77,81
+pictures/twosum-rounding.svg
+  s_6b2aa45442459d::t_16ebfdf3361b07 9
+  s_6b2aa45442459d::t_defb450eb8dcc8 1-8,10-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "e1f6aa9a974f3383935854cf7228b4df667bd66d",
+  "prompts": {},
+  "sessions": {
+    "s_6b2aa45442459d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bd83-a398-7c13-be46-5b29dc418853",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_16ebfdf3361b07": 12,
+    "t_d358bfefccf5fa": 12,
+    "t_defb450eb8dcc8": 12
+  }
+}
