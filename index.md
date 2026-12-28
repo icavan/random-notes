@@ -74,10 +74,11 @@ hide:
   </div>
 </div>
 
-<p class="section-kicker latest-kicker">ALL NOTES (31 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
+<p class="section-kicker latest-kicker">ALL NOTES (32 ARTICLES · <a href="archive/">ALPHABETICAL ARCHIVE →</a>)</p>
 
 | Note | Topic | Focus |
 | --- | --- | --- |
+| [How TwoSum Recovers a Rounding Error](twosum.md) | Kernels | An FP32 number line and a runnable NumPy example show where the lost bits went |
 | [KDA Precision and Feature Matrix: cuDNN SM90 vs. cuDNN SM100 vs. FLA](KDA_PRECISION_AND_FEATURE_MATRIX_SM90_SM100_FLA.md) | Attention | Side-by-side 16-dimension precision & feature matrix across cuDNN SM90 (+ #3255/#3270/#3345), cuDNN SM100 FROST (+ #1804/#3564/#3563/#3179/#3314), and FLA (`a59bc5df`), plus the remaining SM100 precision gaps |
 | [NVFP4 F8_128x4 Pre-Swizzling in MegaMoE Forward and Backward](NVFP4_F8_128X4_PRESWIZZLING_IN_MEGAMOE.md) | Kernels | First-principles `F8_128x4` layout (`4B`, `Q0..Q3`, warp lanes `0..31`), why Blackwell TMA & `tcgen05.cp` TMEM wiring need `(E, rb, kb, 32, 4, 4)`, pre-swizzling `w1^T`/`w2^T` to skip per-backward 5D permutes, and vectorized inline scale stores |
 | [Bounded Ring Buffers and VRAM Architecture in NVFP4 MegaMoE Training](NVFP4_MEGAMOE_RING_BUFFER_AND_VRAM_DESIGN.md) | Kernels | Whole-pipeline forward ring buffer (`70×–94×`, zero-ABA `retire[b]`, deadlock-free `R_min`), DeepSeek-V4.1 vs. Ling-3.2 tensor VRAM atlas, forward–backward dedup duality, and outer-window pure-`DENSE` `GroupedWgrad` (`-84%` WGrad, `-67%` peak on B300) |

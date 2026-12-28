@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="950" height="500" viewBox="0 0 950 500" role="img" aria-labelledby="title desc">
+  <title id="title">Rounding in the gap above 4096</title>
+  <desc id="desc">One FP32 step is divided into eight ticks. From the rounded endpoint, the correction points back to the exact sum. At tick three that means adding three ticks. At tick five it means subtracting three ticks.</desc>
+  <rect width="950" height="500" fill="#fafbf9"/>
+  <g font-family="Inter, -apple-system, BlinkMacSystemFont, Arial, sans-serif" fill="#172d43">
+    <text x="52" y="58" font-size="32" font-weight="700">One FP32 step above 4096</text>
+    <text x="52" y="97" font-size="22" fill="#44566a">The correction points from the rounded sum back to the exact sum.</text>
+    <g stroke="#b9c5cc" stroke-width="2">
+      <path d="M95 177V248 M95 294V390 M855 177V294 M855 334V390 M95 237H855 M95 359H855"/>
+      <path d="M475 174V390" stroke-dasharray="6 6"/>
+      <path d="M190 228v18 M285 228v18 M380 228v18 M570 228v18 M665 228v18 M760 228v18
+               M190 350v18 M285 350v18 M380 350v18 M570 350v18 M665 350v18 M760 350v18"/>
+    </g>
+    <g text-anchor="middle" font-size="20" fill="#526579">
+      <text x="475" y="158">Halfway</text>
+      <text x="95" y="420">0</text><text x="190" y="420">1</text><text x="285" y="420">2</text>
+      <text x="380" y="420">3</text><text x="475" y="420">4</text><text x="570" y="420">5</text>
+      <text x="665" y="420">6</text><text x="760" y="420">7</text><text x="855" y="420">8</text>
+      <text x="475" y="464">Ticks above 4096</text>
+    </g>
+    <g font-size="25" font-weight="600">
+      <text x="95" y="158">4096</text>
+      <text x="855" y="158" text-anchor="end">4096.00048828125</text>
+      <text x="237.5" y="215" text-anchor="middle" fill="#006e67">+3 ticks</text>
+      <text x="712.5" y="337" text-anchor="middle" fill="#a14718">−3 ticks</text>
+    </g>
+    <g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M95 237H355 M340 225l15 12-15 12" stroke="#007f76"/>
+      <path d="M855 359H595 M610 347l-15 12 15 12" stroke="#b24d18"/>
+    </g>
+    <g fill="#172d43">
+      <rect x="85" y="227" width="20" height="20" rx="3"/>
+      <rect x="845" y="349" width="20" height="20" rx="3"/>
+    </g>
+    <circle cx="380" cy="237" r="11" fill="#007f76"/>
+    <circle cx="570" cy="359" r="11" fill="#b24d18"/>
+    <g font-size="22" text-anchor="middle">
+      <text x="380" y="278" fill="#006e67">Exact sum</text>
+      <text x="570" y="322" fill="#a14718">Exact sum</text>
+      <text x="95" y="278">Stored</text>
+      <text x="855" y="322">Stored</text>
+    </g>
+  </g>
+</svg>

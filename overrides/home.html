@@ -54,14 +54,14 @@
       <section class="latest-note" aria-labelledby="latest-note-heading">
         <p class="section-label" id="latest-note-heading">Latest Note</p>
         <div class="latest-note__grid">
-          <a class="latest-note__figure" href="{{ 'SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS/' | url }}" aria-label="Read Scaling Packed KDA Context Parallelism on SM100">
-            <img src="{{ 'pictures/kda-cp-perf-insights.png' | url }}" alt="SM100 KDA Optimization Insights: Baseline vs Optimized">
+          <a class="latest-note__figure" href="{{ 'twosum/' | url }}" aria-label="Read How TwoSum Recovers a Rounding Error">
+            <img src="{{ 'pictures/twosum-rounding.svg' | url }}" alt="TwoSum recovers positive and negative rounding errors between adjacent FP32 values">
           </a>
           <div class="latest-note__copy">
-            <time datetime="2026-12-14">14 Dec 2026</time>
-            <h2><a href="{{ 'SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS/' | url }}">Scaling Packed KDA Context Parallelism on SM100</a></h2>
-            <p>Crossing-only 2-level hierarchical exchange, packed AllGather with saved transitions, 2-wave SM100 piece sizing, and 128-bit steep-decay key scan—verified across 31 packed layouts on 8× B200.</p>
-            <a class="read-more" href="{{ 'SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS/' | url }}">Read more <span aria-hidden="true">→</span></a>
+            <time datetime="2026-12-29">29 Dec 2026</time>
+            <h2><a href="{{ 'twosum/' | url }}">How TwoSum Recovers a Rounding Error</a></h2>
+            <p>FP32 can round a small addition away entirely. How can we get it back? Try it with 4096, a number line, and a few lines of NumPy.</p>
+            <a class="read-more" href="{{ 'twosum/' | url }}">Read more <span aria-hidden="true">→</span></a>
           </div>
         </div>
       </section>
@@ -72,6 +72,10 @@
           <a href="#catalog">Full catalog <span aria-hidden="true">↓</span></a>
         </div>
         <div class="notes-grid">
+          <article class="note-row">
+            <time datetime="2026-12-14">14 Dec<br>2026</time>
+            <div><h3><a href="{{ 'SM100_KDA_CONTEXT_PARALLEL_AND_KERNEL_OPTIMIZATIONS/' | url }}">Scaling Packed KDA Context Parallelism on SM100</a></h3><p>Two-level exchange, saved transitions, and a 128-bit key scan across 31 packed layouts on 8× B200.</p></div>
+          </article>
           <article class="note-row">
             <time datetime="2026-12-09">09 Dec<br>2026</time>
             <div><h3><a href="{{ 'CSA_CONTEXT_PARALLEL_SELECTION/' | url }}">Which Queries Should Cross a GPU Boundary?</a></h3><p>Causal work asymmetry, long-document suffix routing, and measured CSA selection speedups.</p></div>
