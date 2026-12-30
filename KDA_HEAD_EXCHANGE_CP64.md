@@ -118,4 +118,4 @@ with closing(prepare_kda_cp(bounds, group, head_exchange=True)) as plan:
     print(plan.strategy_for_heads(64))
 ```
 
-Short chains can keep neighbor exchange. Uneven head splits fall back to the existing route. At small group sizes the additional collective can cost more than it saves. For a deployment decision, I would count how often each route runs and time the same pack mix with the flag off and on. For our 256K cuDNN workload, the number I would use for planning is **1.40×** across the packed mix. The 2.59× single-document result describes just one layout.
+Short chains can keep neighbor exchange. The revision measured here fell back on uneven head splits. The [KUCP follow-up](KUCP_KIMI_CP_AND_ULYSSES.md) explains how variable splits now cover 96 heads on 64 ranks. At small group sizes the additional collective can cost more than it saves. For a deployment decision, I would count how often each route runs and time the same pack mix with the flag off and on. For our 256K cuDNN workload, the number I would use for planning is **1.40×** across the packed mix. The 2.59× single-document result describes just one layout.
