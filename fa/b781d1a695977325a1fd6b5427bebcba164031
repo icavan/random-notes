@@ -1,0 +1,30 @@
+KDA_HEAD_EXCHANGE_CP64.md
+  s_acc04d392fed3e::t_cffc859dfd999a 121
+mkdocs.yml
+  s_acc04d392fed3e::t_cffc859dfd999a 63
+KUCP_KIMI_CP_AND_ULYSSES.md
+  s_acc04d392fed3e::t_d620deac688037 35,39,41,56,60,103-104,106,110,125,133
+  s_acc04d392fed3e::t_cffc859dfd999a 1-2,4,6,8,10,12,14-30,32,34,40,42-55,59,61,63-64,66-67,69,71-73,77-79,81,83,86,88-99,101,122,124,126,128,130,132,134,136-140
+  s_acc04d392fed3e::t_dfcb1587675547 3,5,7,9,11,13,31,33,36-38,57-58,62,65,68,70,74-76,80,82,84-85,87,100,102,105,107-109,111-121,123,127,129,131,135,141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "fab781d1a695977325a1fd6b5427bebcba164031",
+  "prompts": {},
+  "sessions": {
+    "s_acc04d392fed3e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfd8-8d24-79f2-8df2-c794e2fece30",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cffc859dfd999a": 60,
+    "t_d620deac688037": 62,
+    "t_dfcb1587675547": 62
+  }
+}
