@@ -60,6 +60,7 @@ nav:
       - B200 Locality Domain Probe: B200_LOCALITY_DOMAIN_PROBE.md
       - Block-Scaled FP8 and FP4 Quantization: fp8-fp4-weight-quantization.md
   - Attention:
+      - Head Exchange for KDA at CP64: KDA_HEAD_EXCHANGE_CP64.md
       - KDA Precision and Feature Matrix - cuDNN SM90 vs SM100 vs FLA: KDA_PRECISION_AND_FEATURE_MATRIX_SM90_SM100_FLA.md
       - Chasing a Megatron Hang to a 1-Bit mbarrier Phase ABA: MEGATRON_HANG_TO_CUDNN_INDEXER_BWD_MBARRIER_ABA.md
       - Why FLA Needed TF32x3 for CP KDA While cuDNN-FE Survives BF16 at 1M: KDA_CP_TRANSITION_CHAIN_PRECISION_FLA_VS_CUDNN.md
