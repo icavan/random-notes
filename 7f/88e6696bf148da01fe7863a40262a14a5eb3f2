@@ -1,0 +1,21 @@
+KDA_HEAD_EXCHANGE_CP64.md
+  s_acc04d392fed3e::t_20b83e7213ae9e 1-121
+mkdocs.yml
+  s_acc04d392fed3e::t_8a5765803ea617 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "7f88e6696bf148da01fe7863a40262a14a5eb3f2",
+  "prompts": {},
+  "sessions": {
+    "s_acc04d392fed3e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfd8-8d24-79f2-8df2-c794e2fece30",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shuyan.ycf <shuyan.ycf@antgroup.com>"
+    }
+  }
+}
